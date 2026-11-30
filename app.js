@@ -256,6 +256,7 @@ let refreshBotCountUi = () => {};
 function setupDevUi() {
     if (!DEV) return;
     $('dev-panel').classList.remove('hidden');
+    $('editor-btn').classList.remove('hidden'); // the level editor is developer mode only
     buildBotCountUi();
     const toggles = $('dev-toggles');
     for (const [key, label] of DEV_TOGGLES) {
@@ -730,6 +731,7 @@ function setBoostDefaults() {
 const sure = (message) => typeof window.confirm !== 'function' || window.confirm(message);
 
 function openEditor() {
+    if (!DEV) return; // developer mode only
     if (!G.active || !isPlatformer()) { showToast('Start the game in the Platformer server first (menu, Room box).'); return; }
     togglePanel(false);
     closePopovers();

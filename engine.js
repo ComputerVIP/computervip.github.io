@@ -2874,7 +2874,7 @@ function raceDraw() {
         Object.assign(R.ghostRunner, { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, facing: a[2] });
         drawRunner(R.ghostRunner, 'Best');
     }
-    if (!R.flags.length) { hudPill('This level has no flag. Add one in the level editor.', 0, '#fde68a'); return; }
+    if (!R.flags.length) { hudPill(DEV ? 'This level has no flag. Add one in the level editor.' : 'This level has no flag.', 0, '#fde68a'); return; }
     const flags = R.flags.length > 1 ? `   ${R.next}/${R.flags.length} flags` : '';
     hudPill(R.done ? `Finished in ${fmtTime(R.t)}   best ${fmtTime(R.best)}` : `${fmtTime(R.t)}${flags}${R.best !== null ? `   best ${fmtTime(R.best)}` : ''}`, 0, '#bbf7d0');
 }

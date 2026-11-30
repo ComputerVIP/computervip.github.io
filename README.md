@@ -75,7 +75,7 @@ It adds a **Developer** box to the menu (`⋯`) with:
 - **Bots**: add or remove practice bots (0 to 8).
 - **Slow motion**: run the game slower, handy for checking a jump or a slide.
 
-Every server type and the level editor work without it. Developer mode is not secret: anyone who adds `?dev=1` gets it.
+It also adds an **Editor** button next to **Levels** in the Platformer, for the level editor. Every server type works without it. Developer mode is not secret: anyone who adds `?dev=1` gets it.
 
 ## The Platformer
 
@@ -129,7 +129,7 @@ The maps live in the `maps` folder, and `maps/index.json` lists them **in play o
 
 ### Level editor
 
-Anyone can use it. Start the Platformer, open `⋯` and click **Editor** (next to **Levels**). The game pauses and a toolbar appears.
+Only in developer mode. Start the Platformer, open `⋯` and click **Editor** (next to **Levels**). The game pauses and a toolbar appears.
 
 | Tool | What it does |
 |---|---|
