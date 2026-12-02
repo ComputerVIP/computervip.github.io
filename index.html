@@ -45,39 +45,30 @@
 
         <!-- Controls (closed until "⋯" is clicked) -->
         <div id="hud-panel" class="hidden w-[310px] max-w-full space-y-2 px-3 pt-3 pb-2.5 border-b border-slate-700">
-            <div class="flex items-center gap-1.5">
-                <span class="text-[10px] text-slate-400">Room</span>
-                <input id="room-code-input" type="text" maxlength="12" value="UCAS-1" title="Type any room code and press Enter" class="w-[72px] bg-slate-900/90 text-emerald-300 font-mono font-bold text-[11px] px-1.5 py-0.5 rounded border border-slate-600 focus:outline-none focus:border-emerald-400 uppercase" />
-                <select id="mode-select" title="Server type" class="w-[78px] bg-slate-900/90 text-amber-200 font-bold text-[11px] px-1 py-0.5 rounded border border-slate-600 focus:outline-none focus:border-amber-400 cursor-pointer">
-                    <option value="tag">Tag</option>
-                    <option value="infection">Infection</option>
-                    <option value="freeze">Freeze Tag</option>
-                    <option value="potato">Hot Potato</option>
-                    <option value="overdue">Overdue</option>
-                    <option value="platformer">Platformer</option>
-                </select>
-                <button id="toggle-lobby-btn" title="Browse and join active rooms" class="px-2 py-0.5 rounded bg-emerald-600/80 hover:bg-emerald-500 text-[10px] text-white font-bold transition cursor-pointer flex items-center gap-1">
+            <!-- Where you are, and the lobby (every server, and adding one) -->
+            <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0 leading-tight">
+                    <div id="server-mode" class="text-[12px] font-bold text-amber-200 truncate">Tag</div>
+                    <div id="server-room" class="text-[10px] font-mono text-emerald-300 truncate">UCAS-1</div>
+                </div>
+                <button id="toggle-lobby-btn" title="See every server, join one, or add your own" class="px-3 py-1 rounded-full bg-emerald-600/80 hover:bg-emerald-500 text-[11px] text-white font-bold transition cursor-pointer flex items-center gap-1.5">
                     <span>Lobby</span>
                     <span id="lobby-rooms-count" class="px-1 rounded-full bg-black/30 text-[9px]">1</span>
                 </button>
             </div>
 
+            <!-- This server's own controls -->
             <div class="flex flex-wrap items-center gap-1.5">
-                <button id="chat-toggle-btn" title="Open / close chat" class="relative px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-cyan-300 transition cursor-pointer">
-                    Chat
-                    <span id="chat-unread" class="hidden absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-500"></span>
-                </button>
-                <button id="toggle-customizer-btn" title="Name and color" class="px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer">Style</button>
-                <button id="respawn-btn" title="Respawn" class="px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer">Respawn</button>
+                <button id="levels-btn" title="Pick a level and see your best times" class="pf-only px-2.5 py-1 rounded-full bg-emerald-700/70 hover:bg-emerald-600 border border-emerald-500 text-[11px] font-semibold text-emerald-100 transition cursor-pointer">Levels</button>
+                <label id="grind-label" title="Grind: finishing a level starts the same level again, so you can keep going for a faster time" class="pf-only px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer flex items-center gap-1.5"><input id="grind-check" type="checkbox" class="accent-emerald-400 cursor-pointer"> Grind</label>
                 <button id="editor-btn" title="Build your own level (Platformer, developer mode)" class="hidden pf-only px-2.5 py-1 rounded-full bg-blue-700/70 hover:bg-blue-600 border border-blue-500 text-[11px] font-semibold text-blue-100 transition cursor-pointer">Editor</button>
-                    <button id="levels-btn" title="Pick a level and see your best times" class="pf-only px-2.5 py-1 rounded-full bg-emerald-700/70 hover:bg-emerald-600 border border-emerald-500 text-[11px] font-semibold text-emerald-100 transition cursor-pointer">Levels</button>
                 <button id="toggle-bot-btn" class="tag-only px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-emerald-300 transition cursor-pointer flex items-center gap-1.5">
                     <span id="bot-indicator" class="w-2 h-2 rounded-full bg-emerald-400"></span>
                     <span id="bot-btn-text">Bot: ON</span>
                 </button>
                 <!-- Normal tag, or the bot is always IT so you can practice running -->
                 <button id="bot-role-btn" class="tag-only classic-only px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-300 transition cursor-pointer">Bot: Normal</button>
-                <label class="tag-only flex items-center gap-1 text-[10px] text-slate-300" title="How good the practice bots are">Bots
+                <label class="tag-only flex items-center gap-1 text-[10px] text-slate-300" title="How good the practice bots are (in Overdue: how fast the floor rises)">Bots
                     <select id="bot-level-select" class="bg-slate-900 text-emerald-200 font-bold text-[11px] px-1 py-0.5 rounded-full border border-slate-600 focus:outline-none cursor-pointer">
                         <option value="easy">Easy</option>
                         <option value="normal" selected>Normal</option>
@@ -85,6 +76,33 @@
                         <option value="mixed">Mixed</option>
                     </select>
                 </label>
+            </div>
+
+            <!-- You -->
+            <div class="flex flex-wrap items-center gap-1.5">
+                <button id="respawn-btn" title="Restart (R)" class="px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer">Restart</button>
+                <button id="toggle-customizer-btn" title="Name, color and skins" class="relative px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer">Style<span id="style-new" class="hidden absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span></button>
+                <button id="keys-btn" title="Change the keys" class="px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer">Keys</button>
+                <!-- Chat is for Tag, its variants and Overdue, not the Platformer -->
+                <button id="chat-toggle-btn" title="Open / close chat" class="tag-only relative px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-cyan-300 transition cursor-pointer">
+                    Chat
+                    <span id="chat-unread" class="hidden absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-500"></span>
+                </button>
+            </div>
+
+            <!-- Account: only shown when firebase-config.js is filled in -->
+            <div id="account-row" class="hidden">
+                <div class="flex items-center justify-between gap-2 rounded-lg bg-slate-900/60 border border-slate-700 px-2 py-1.5">
+                    <div class="min-w-0 leading-tight">
+                        <div id="account-line" class="text-[11px] font-semibold text-slate-200 truncate">Not signed in</div>
+                        <div id="account-status" class="text-[10px] text-slate-400 truncate">Sign in to keep your times on every device</div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button id="account-sign-in" class="px-2.5 py-1 rounded-full bg-white hover:bg-slate-200 text-[11px] font-bold text-slate-800 transition cursor-pointer">Sign in with Google</button>
+                        <button id="account-out" class="hidden px-2 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[10px] font-semibold text-slate-200 transition cursor-pointer">Sign out</button>
+                        <button id="account-delete" title="Delete my account and its online data" class="hidden px-2 py-1 rounded-full bg-slate-800 hover:bg-rose-700 border border-slate-600 text-[10px] font-semibold text-slate-300 transition cursor-pointer">Delete</button>
+                    </div>
+                </div>
             </div>
 
             <!-- Developer tools: only appears with developer mode on (add ?dev=1 to the link) -->
@@ -97,12 +115,7 @@
                 <div id="dev-sliders" class="space-y-0.5 max-h-40 overflow-y-auto pr-1"></div>
             </div>
 
-            <p class="text-[10px] text-slate-400 leading-snug">
-                <b class="text-slate-200">WASD</b> move · <b class="text-slate-200">W/Space</b> jump · <b class="text-slate-200">E</b> grapple · <b class="text-slate-200">Shift</b> dash · <b class="text-slate-200">S</b> drop/dive · <b class="text-slate-200">H</b> hide menu
-            </p>
-            <p class="pf-only text-[10px] text-slate-400 leading-snug">
-                <b class="text-slate-200">Shift + a direction</b> dashes that way · <b class="text-slate-200">S</b> slides (tap <b class="text-slate-200">S</b> again for more speed) · <b class="text-slate-200">Tab</b> flips dimension · <b class="text-slate-200">[ ]</b> change level · <b class="text-slate-200">G G</b> reset this level's best time
-            </p>
+            <p id="controls-hint" class="text-[10px] text-slate-400 leading-snug"></p>
         </div>
 
         <!-- Always-visible bar -->
@@ -159,8 +172,9 @@
             <button data-tool="ledge" title="Drag out a one-way ledge" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Ledge</button>
             <button data-tool="spring" title="Drag out a spring pad" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Spring</button>
             <button data-tool="boost" title="Drag out a speed boost: while you are in it, it brings you up to its speed the way its arrows point (works while grappling)" class="px-1 py-1 rounded bg-slate-700 hover:bg-orange-600 text-[10px] font-semibold cursor-pointer">Boost</button>
+            <button data-tool="blocker" title="Phase blocker: when you phase into a card (by flipping dimension), you are never pushed out into this zone, so you go out another side" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-500 text-[10px] font-semibold cursor-pointer">Blocker</button>
             <button data-tool="flag" title="Place a flag (checkpoints run in the order you place them)" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Flag</button>
-            <button data-tool="pickup" title="Place a coin (not used by any game yet)" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Coin</button>
+            <button data-tool="pickup" title="Place a coin: grabbing it refills your 3 dashes, and it comes back after 2.5 s" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Coin</button>
             <button data-tool="spawn" title="Move the start point" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Start</button>
             <button data-tool="text" title="Place a line of text (then type it in the Text box)" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Text</button>
             <button data-tool="erase" title="Click something to delete it" class="px-1 py-1 rounded bg-slate-700 hover:bg-rose-600 text-[10px] font-semibold cursor-pointer">Erase</button>
@@ -208,9 +222,31 @@
                     <label class="w-16 text-[9px] text-slate-400" title="The speed it brings you up to, its way (100 to 2000; running is about 295)">speed<input id="ed-boost-power" type="number" min="100" max="2000" step="50" class="w-full bg-slate-800 text-white rounded border border-slate-600 px-1 py-0.5 text-[10px]"></label>
                 </div>
             </div>
+            <div id="ed-flag-row" class="hidden">
+                <div class="flex items-end gap-1.5">
+                    <label class="min-w-0 flex-1 text-[9px] text-slate-400">flag type
+                        <select id="ed-flag-type" class="w-full bg-slate-800 text-white rounded border border-slate-600 px-1 py-0.5 text-[10px] cursor-pointer">
+                            <option value="order">Checkpoint (in order)</option>
+                            <option value="any">Finish (any one wins)</option>
+                            <option value="trigger">Trigger (makes objects appear)</option>
+                        </select>
+                    </label>
+                    <label id="ed-flag-key-wrap" class="w-14 text-[9px] text-slate-400" title="Objects with this key appear when this flag is touched">key<input id="ed-flag-key" type="number" min="1" max="99" step="1" class="w-full bg-slate-800 text-white rounded border border-slate-600 px-1 py-0.5 text-[10px]"></label>
+                </div>
+            </div>
+            <div id="ed-key-row" class="hidden">
+                <label class="flex items-center gap-1.5 text-[10px] text-slate-200" title="Hidden until a trigger flag with this key is touched. Empty = always there.">Appears on trigger key
+                    <input id="ed-key" type="number" min="0" max="99" step="1" placeholder="none" class="w-14 bg-slate-800 text-white rounded border border-slate-600 px-1 py-0.5 text-[10px]">
+                </label>
+            </div>
             <div id="ed-nowj-row" class="hidden">
                 <label class="flex items-center gap-1.5 text-[10px] text-slate-200 cursor-pointer"><input id="ed-nowj" type="checkbox" class="accent-red-500"> No wall jump on these cards</label>
                 <label class="flex items-center gap-1.5 text-[10px] text-slate-200 cursor-pointer"><input id="ed-nogr" type="checkbox" class="accent-violet-500"> No grapple on these cards</label>
+                <label class="flex items-center gap-1.5 text-[10px] text-slate-200" title="Phasing into this card (flipping dimension, or it appearing on you) pushes you out of this side, even straight through the card">Phase exit
+                    <select id="ed-phase-exit" class="bg-slate-800 text-white rounded border border-slate-600 px-1 py-0.5 text-[10px] cursor-pointer">
+                        <option value="">Nearest side (normal)</option><option value="left">&larr; Left</option><option value="right">&rarr; Right</option><option value="up">&uarr; Up (on top)</option><option value="down">&darr; Down (below)</option>
+                    </select>
+                </label>
             </div>
         </div>
         <label class="block text-[10px] text-slate-300">Map name
@@ -240,7 +276,7 @@
     </div>
 
     <!-- PLAYER CUSTOMIZATION POPOVER -->
-    <div id="customizer-popover" class="hidden fixed bottom-14 left-3 z-[10000] w-[300px] max-w-[calc(100vw-1.5rem)] p-3.5 rounded-2xl bg-[#1f2937]/95 text-white shadow-2xl border border-slate-600 backdrop-blur-md text-xs">
+    <div id="customizer-popover" class="hidden fixed bottom-14 left-3 z-[10000] w-[330px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100vh-5rem)] overflow-y-auto p-3.5 rounded-2xl bg-[#1f2937]/95 text-white shadow-2xl border border-slate-600 backdrop-blur-md text-xs">
         <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-slate-700">
             <span class="font-bold text-slate-100">Runner Customization</span>
             <button id="close-customizer-btn" class="text-slate-400 hover:text-white font-bold text-sm px-1 cursor-pointer">×</button>
@@ -257,6 +293,13 @@
                 <span class="block text-[11px] text-slate-300 mb-1.5">Runner Color</span>
                 <div id="color-swatch-grid" class="grid grid-cols-5 gap-2"></div>
             </div>
+            <div>
+                <div class="flex items-baseline justify-between mb-1.5">
+                    <span class="text-[11px] text-slate-300">Skins</span>
+                    <span id="skin-count" class="text-[10px] text-slate-500"></span>
+                </div>
+                <div id="skin-grid" class="grid grid-cols-3 gap-1.5"></div>
+            </div>
         </div>
     </div>
 
@@ -265,23 +308,30 @@
         <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-slate-700">
             <div class="flex items-center gap-1.5">
                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span class="font-bold text-slate-100">Active Lobbies</span>
+                <span class="font-bold text-slate-100">Lobby</span>
             </div>
             <button id="close-lobby-btn" class="text-slate-400 hover:text-white font-bold text-sm px-1 cursor-pointer">×</button>
         </div>
         <div id="lobby-list" class="max-h-48 overflow-y-auto space-y-1.5 mb-2.5 pr-0.5"></div>
-        <div class="pt-2 border-t border-slate-700 flex items-center gap-1.5">
-            <input id="new-room-input" type="text" maxlength="12" placeholder="New room name..." class="min-w-0 flex-1 bg-slate-900 text-emerald-300 font-mono uppercase px-2.5 py-1.5 rounded-lg border border-slate-600 focus:outline-none focus:border-emerald-400 text-xs" />
-            <select id="new-room-mode" title="Server type" class="w-[78px] bg-slate-900 text-amber-200 font-bold px-1 py-1.5 rounded-lg border border-slate-600 focus:outline-none cursor-pointer">
-                <option value="tag">Tag</option>
-                <option value="infection">Infection</option>
-                <option value="freeze">Freeze Tag</option>
-                <option value="potato">Hot Potato</option>
-                <option value="overdue">Overdue</option>
-                <option value="platformer">Platformer</option>
-            </select>
-            <button id="create-room-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition cursor-pointer">Join</button>
+        <div class="pt-2 border-t border-slate-700 space-y-1.5">
+            <div class="text-[10px] font-bold text-slate-300">Add a server</div>
+            <div id="new-room-modes" class="flex flex-wrap gap-1"></div>
+            <div class="flex items-center gap-1.5">
+                <input id="new-room-input" type="text" maxlength="12" placeholder="Server name..." class="min-w-0 flex-1 bg-slate-900 text-emerald-300 font-mono uppercase px-2.5 py-1.5 rounded-lg border border-slate-600 focus:outline-none focus:border-emerald-400 text-xs" />
+                <button id="create-room-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition cursor-pointer">Add</button>
+            </div>
         </div>
+    </div>
+
+    <!-- CONTROLS (keys): click a key to remove it, + to add another -->
+    <div id="keys-popover" class="hidden fixed bottom-14 left-3 z-[10000] w-[340px] max-w-[calc(100vw-1.5rem)] p-3.5 rounded-2xl bg-[#1f2937]/95 text-white shadow-2xl border border-slate-600 backdrop-blur-md text-xs">
+        <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-slate-700">
+            <span class="font-bold text-slate-100">Controls</span>
+            <button id="close-keys-btn" class="text-slate-400 hover:text-white font-bold text-sm px-1 cursor-pointer">×</button>
+        </div>
+        <div id="keys-list" class="max-h-72 overflow-y-auto space-y-1 pr-0.5"></div>
+        <p class="mt-2 text-[10px] text-slate-400 leading-snug">Click a key to remove it, or <b class="text-slate-200">+</b> to add one (Esc cancels). Fixed: <b class="text-slate-200">H</b> hide menu, <b class="text-slate-200">[ ]</b> change level, <b class="text-slate-200">G G</b> reset best time, <b class="text-slate-200">`</b> game on/off. Saved in this browser.</p>
+        <button id="keys-reset-btn" class="mt-2 px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[10px] font-semibold text-slate-200 cursor-pointer">Reset to the default keys</button>
     </div>
 
     <!-- PAGE ROOT: the whole fake Canvas page. -->

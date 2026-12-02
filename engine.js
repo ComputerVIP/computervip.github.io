@@ -3,7 +3,8 @@
 // dev tools, and the platformer lab (experimental movement and game ideas, dev mode only).
 
 /** Filled in by app.js so the engine can reach the menus and the network without importing them. */
-export const bridge = { send() {}, pushState() {}, toast() {}, updateHud() {}, respawn() {}, mapChanged() {} };
+import { SKIN_BY_ID, skinGeometry } from './skins.js';
+export const bridge = { send() {}, pushState() {}, toast() {}, updateHud() {}, respawn() {}, mapChanged() {}, saveGhost() {}, recordChanged() {}, unlocked() {}, progressChanged() {}, grantsChanged() {} };
 
 // ===========================================================================
 // CONFIG
@@ -49,7 +50,7 @@ export const ROUND_PAUSE = 3;      // seconds the round banner shows before the 
 export const SWARM_EXTRA = 5;      // Infection: bots keep swarming the player this long into the next round
 export const MAX_BOTS = 8;
 const STAND_H = 18;
-const SLIDE_H = 10;
+const SLIDE_H = 7; // a sliding runner is this tall (standing: 18)
 
 /** Server types. Tag, Infection, Freeze Tag and Hot Potato share the IT rules below. Overdue plays on the same page
  *  with the same bots but has no IT (see OVERDUE). The Platformer has its own levels. */
@@ -99,7 +100,7 @@ export const DEV = devParam !== null ? devParam !== '0' : !!devStore.get();
 // ===========================================================================
 export const $ = (id) => document.getElementById(id);
 export const canvas = $('ui-tag-canvas');
-export const ctx = canvas.getContext('2d');
+export let ctx = canvas.getContext('2d'); // (a skin preview borrows it for a moment, see drawSkinPreview)
 export const keys = {};
 
 /**
@@ -147,6 +148,8 @@ export const G = {
     tagFreeze: 0,
     clock: 0,           // game time in seconds (only runs while playing, follows dev slow-motion)
     round: { timer: 0, text: '' }, // tag variants: banner + countdown between rounds
+    skin: '',           // the skin you wear (see SKINS AND UNLOCKS)
+    safeFor: 0,         // seconds you have stayed un-tagged against hard bots (for the Shadow Ninja skin)
     fps: 60,
     dev: { hitboxes: false, stats: false, fly: false, infJumps: false, teleport: false, timeScale: 1 },
 };
@@ -166,10 +169,10 @@ export function makeRunner(id, over = {}) {
         bodyColor: '#2563eb', scarfColor: '#60a5fa', hatColor: '#1d4ed8',
         label: 'Runner',
         isIt: false, itChangedAt: 0, itSince: 0, tagsScored: 0,
-        frozen: false, frozenAt: 0, out: false, ghost: false,
+        frozen: false, frozenAt: 0, out: false, ghost: false, skin: '',
         walkCycle: 0, dashTimer: 0, dashCooldown: 0, dashDir: 1, dashX: 1, dashY: null, dashCharges: 1, pauseTimer: 0,
         sliding: false, slideTime: 0, slideAge: 0, slideStack: 0, prevDown: false, speedScale: 1,
-        climbTime: 0, climbVy: 0, climbDir: 0,
+        climbTime: 0, climbVy: 0, climbDir: 0, airDashes: 3,
         fly: false, infJumps: false,
         grapple: { active: false, ax: 0, ay: 0, length: 0, limit: 0 },
         ...over,
@@ -222,10 +225,15 @@ export const PF = {
     dim: 0,
     game: 'race',          // 'sandbox' | 'race' (run through the flags, race your ghost)
     nextMap: true,         // finishing a built-in map moves you on to the next one
+    grind: (() => { try { return localStorage.getItem('scb-grind') === '1'; } catch (e) { return false; } })(), // Grind: finishing restarts the same level
     countdown: 0,          // seconds left of the 2, 1, GO before a level starts
     aim: { cands: [], target: null, index: 0, manualUntil: 0, mx: 0, my: 0, mouseAt: 0 },
     pickups: [],
     boosts: [],            // the speed boosts in play (this dimension)
+    blockers: [],          // phase blockers in play (this dimension)
+    phaseExits: false,     // does any card in play have a phase exit?
+    triggered: new Set(),  // trigger flag keys hit this attempt: objects with that key have appeared
+    coinsTaken: new Map(), // coin id -> seconds until it comes back
     race: { flags: [], next: 0, t: 0, done: false, doneAt: 0, best: null, ghost: [], rec: [], recT: 0, ghostRunner: null, sig: '' },
 };
 const pfOn = () => isPlatformer();
@@ -365,6 +373,7 @@ export function scanWorld() {
     }
     PF.pickups = [];
     PF.boosts = [];
+    PF.blockers = [];
     G.platforms = platforms;
     G.solids = solids;
 }
@@ -417,24 +426,35 @@ function landOnLedges(r, prevBottom) {
             r.vy = -830;
             r.grounded = false;
             r.jumpsLeft = 1;
+            refillDashes(r);
             spawnParticles(r.x + r.w / 2, p.y, '#4ade80', 10);
         }
         return;
     }
 }
 
-/** Safety net: if a runner ends up inside a solid (layout changed, rope snap), push out the shortest way. */
+/** Where a runner would end up if pushed out of solid s on that side. */
+const exitBox = (r, s, side) => (side === 'up' ? { x: r.x, y: s.y - r.h, w: r.w, h: r.h }
+    : side === 'down' ? { x: r.x, y: s.y + s.h, w: r.w, h: r.h }
+    : side === 'left' ? { x: s.x - r.w, y: r.y, w: r.w, h: r.h } : { x: s.x + s.w, y: r.y, w: r.w, h: r.h });
+/** Safety net: if a runner ends up inside a solid (phasing in by flipping dimension, a card appearing, a rope snap), push out the
+ *  shortest way. Platformer phase blockers: you are never pushed out into one, so the push goes out another side
+ *  (the next shortest that is free). If every side is blocked, the shortest one is used anyway. */
 function depenetrate(r) {
     for (const s of G.solids) {
         if (!overlaps(r, s)) continue;
-        const up = r.y + r.h - s.y;
-        const down = s.y + s.h - r.y;
-        const left = r.x + r.w - s.x;
-        const right = s.x + s.w - r.x;
-        const m = Math.min(up, down, left, right);
-        if (m === up) land(r, s.y);
-        else if (m === down) { r.y = s.y + s.h; if (r.vy < 0) r.vy = 0; }
-        else if (m === left) { r.x = s.x - r.w; if (r.vx > 0) r.vx = 0; }
+        const sides = [['up', r.y + r.h - s.y], ['down', s.y + s.h - r.y], ['left', r.x + r.w - s.x], ['right', s.x + s.w - r.x]].sort((a, b) => a[1] - b[1]);
+        let side = sides[0][0];
+        if (pfOn() && PF.blockers.length) {
+            const free = sides.find(([sd]) => {
+                const p = exitBox(r, s, sd);
+                return p.x >= 0 && p.x + p.w <= view.w && p.y >= 0 && p.y + p.h <= view.h && !PF.blockers.some((b) => overlaps(p, b));
+            });
+            if (free) side = free[0];
+        }
+        if (side === 'up') land(r, s.y);
+        else if (side === 'down') { r.y = s.y + s.h; if (r.vy < 0) r.vy = 0; }
+        else if (side === 'left') { r.x = s.x - r.w; if (r.vx > 0) r.vx = 0; }
         else { r.x = s.x + s.w; if (r.vx < 0) r.vx = 0; }
     }
 }
@@ -485,8 +505,38 @@ function keepInBounds(r) {
     if (r.y + r.h >= view.h) land(r, view.h);
 }
 
+/** Phase exits and phase blockers (Platformer): you start this step inside a card (you phased into it by flipping dimension, or it
+ *  appeared). A card with a phase exit pushes you out of that side, straight through it if need be.
+ *  Otherwise, phase blockers:
+ *  The collision code would push you out the usual way: onto the top if your feet are near it, otherwise out of the
+ *  side nearer your middle. If that would put you in a blocker, you go out the nearest side that is free instead. */
+function phaseOut(r) {
+    const free = (s, sd) => {
+        const p = exitBox(r, s, sd);
+        return p.x >= 0 && p.x + p.w <= view.w && p.y >= 0 && p.y + p.h <= view.h && !PF.blockers.some((b) => overlaps(p, b));
+    };
+    const inLevel = (s, sd) => { const p = exitBox(r, s, sd); return p.x >= 0 && p.x + p.w <= view.w && p.y >= 0 && p.y + p.h <= view.h; };
+    for (const s of G.solids) {
+        if (!overlaps(r, s)) continue;
+        if (s.phaseExit && inLevel(s, s.phaseExit)) { pushOut(r, s, s.phaseExit); continue; } // this card says which way
+        if (!PF.blockers.length) continue;
+        const usual = r.vy >= 0 && r.y + r.h - s.y <= TOL ? 'up' : r.x + r.w / 2 < s.x + s.w / 2 ? 'left' : 'right';
+        if (free(s, usual)) continue; // the usual push is fine
+        const sides = [['up', r.y + r.h - s.y], ['down', s.y + s.h - r.y], ['left', r.x + r.w - s.x], ['right', s.x + s.w - r.x]].sort((a, b) => a[1] - b[1]);
+        const pick = sides.find(([sd]) => free(s, sd));
+        if (!pick) continue; // boxed in on every side: the usual push it is
+        pushOut(r, s, pick[0]);
+    }
+}
+function pushOut(r, s, side) {
+    if (side === 'up') land(r, s.y);
+    else if (side === 'down') { r.y = s.y + s.h; if (r.vy < 0) r.vy = 0; r.grounded = false; }
+    else if (side === 'left') { r.x = s.x - r.w; if (r.vx > 0) r.vx = 0; }
+    else { r.x = s.x + s.w; if (r.vx < 0) r.vx = 0; }
+}
 /** Move in small sub-steps so fast dashes/falls cannot tunnel through thin ledges. */
 function moveAndCollide(r, dt) {
+    if (pfOn() && (PF.blockers.length || PF.phaseExits)) phaseOut(r);
     const steps = Math.min(8, Math.max(1, Math.ceil((Math.max(Math.abs(r.vx), Math.abs(r.vy)) * dt) / 6)));
     const h = dt / steps;
     r.grounded = false;
@@ -535,6 +585,23 @@ function startSlide(r, chain) {
     spawnParticles(r.x + r.w / 2, r.y + r.h, chain ? '#fbbf24' : '#cbd5e1', chain ? 10 : 6);
 }
 
+/** Platformer: you get DASH_LIMIT dashes after leaving the ground. Standing on the floor, a ledge or a card, touching
+ *  the side of a card, bouncing on a spring, touching a flag or grabbing a coin gives them all back. No-wall-jump
+ *  cards never do (and the level's edges and boosts do not either). The 0.1 s cooldown still applies. */
+export const DASH_LIMIT = 3;
+export function refillDashes(r) { r.airDashes = DASH_LIMIT; }
+function refillFromSurfaces(r) {
+    if (r.airDashes >= DASH_LIMIT) return;
+    const feet = r.y + r.h;
+    let on = false;
+    if (r.grounded) {
+        on = feet >= view.h - 0.5
+            || (r.dropThroughTimer <= 0 && G.platforms.some((p) => overLedgeX(r, p) && Math.abs(feet - p.y) < 0.75))
+            || G.solids.some((s) => !s.noWallJump && r.x < s.x + s.w && r.x + r.w > s.x && Math.abs(feet - s.y) < 0.75);
+    }
+    if (!on) on = G.solids.some((s) => !s.noWallJump && feet > s.y + 1 && r.y < s.y + s.h - 1 && (Math.abs(r.x + r.w - s.x) <= 1.5 || Math.abs(r.x - (s.x + s.w)) <= 1.5));
+    if (on) refillDashes(r);
+}
 /** Slide climb (Platformer): sliding into a wall runs you up it. More slide speed climbs faster and higher. It works
  *  on every wall, no-wall-jump cards included. While climbing, each press of S adds a little climb speed. */
 export const CLIMB = { MIN_SPEED: 150, SPEED: 0.8, TIME_MIN: 0.2, TIME_PER_SPEED: 1 / 2500, TIME_MAX: 0.65, KEEP: 0.5, LEDGE_POP: 170, PRESS_ADD: 20, MAX_SPEED: 950 };
@@ -574,8 +641,11 @@ function endSlide(r) {
 export function triggerDash(r, dir, vec = null) {
     if (r.dashTimer > 0 || r.frozen) return;
     const charges = pfOn() && PF.dashMode === 'charges';
+    const limited = pfOn() && !charges; // Platformer: only DASH_LIMIT dashes until you refill
+    if (limited && r.airDashes <= 0) return;
     if (charges ? r.dashCharges <= 0 : r.dashCooldown > 0) return;
     if (charges) r.dashCharges--; else r.dashCooldown = isPlatformer() ? T.DASH_COOLDOWN_PF : T.DASH_COOLDOWN;
+    if (limited) r.airDashes--; // the rope slingshot counts as a dash too
     if (r.grapple.active && pfOn()) { slingshot(r); return; } // Platformer: dashing on a rope snaps it and flings you
     r.climbTime = 0;
     r.grapple.active = false;
@@ -808,6 +878,7 @@ export function stepRunner(r, dt, rawInput) {
         else if (r.vy > -1) endClimb(r);                  // bumped a ceiling
     }
 
+    if (pfOn()) refillFromSurfaces(r);
     // One dash charge comes back whenever you touch ground, a wall, or hang from a hook.
     if (r.grounded || r.wallSide !== 0 || r.grapple.active) r.dashCharges = 1;
 
@@ -875,9 +946,9 @@ function attachHook(r, x, y, dist) {
 
 /** Fire the hook diagonally (or straight up). It always locks onto a card: first whatever the aim hits,
  *  then a nearby ledge corner, then simply the nearest card at any distance. Toggles off if already hooked. */
-/** The edges of the level as grapple anchors (Platformer). The aimed ray already stops at them; this adds them to the
- *  "nearest anchor" fallback. SIDE_UP: how far above you a side edge is hooked. */
-export const GRAPPLE_EDGES = { on: true, SIDE_UP: 150 };
+/** The top edge of the level as a grapple anchor (Platformer), also in the "nearest anchor" fallback. The side walls
+ *  of the level cannot be hooked. */
+export const GRAPPLE_EDGES = { on: true };
 export function toggleGrapple(r, straightUp = false) {
     if (r.grapple.active) { r.grapple.active = false; return; }
     if (r.frozen) return;
@@ -901,7 +972,9 @@ export function toggleGrapple(r, straightUp = false) {
     for (let d = 18; d <= range && hitX === null; d += 4) {
         const px = ox + dx * d;
         const py = oy + dy * d;
-        if (py <= 3 || px <= 3 || px >= view.w - 3) {
+        const side = px <= 3 || px >= view.w - 3;
+        if (side && pfOn()) break; // Platformer: the side walls of the level cannot be hooked (the top edge can)
+        if (py <= 3 || side) {
             bestDist = d;
             hitX = clamp(px, 3, view.w - 3);
             hitY = Math.max(3, py);
@@ -928,13 +1001,13 @@ export function toggleGrapple(r, straightUp = false) {
         }
     }
 
-    // 3. Still nothing: lock onto the nearest card anyway, at any distance. In the Platformer the top and side
-    //    edge and the side edge you face count too (a side edge is hooked a little above you, so you swing).
+    // 3. Still nothing: lock onto the nearest card anyway, at any distance. In the Platformer the top edge of the
+    //    level counts too (not the side walls).
     if (hitX === null) {
         let nearest = Infinity;
         const pts = (cards.length ? cards : anchors).map((p) => [clamp(ox, p.x + 4, p.x + p.w - 4), clamp(oy - 20, p.y + 2, p.y + p.h)]);
         if (GRAPPLE_EDGES.on && pfOn()) { // ...but not where a card covers the edge (that would hook through it)
-            const edges = [[clamp(ox, 3, view.w - 3), 3], [r.facing < 0 ? 3 : view.w - 3, Math.max(3, oy - GRAPPLE_EDGES.SIDE_UP)]];
+            const edges = [[clamp(ox, 3, view.w - 3), 3]];
             for (const [ex, ey] of edges) if (!G.solids.some((s) => ex >= s.x - 4 && ex <= s.x + s.w + 4 && ey >= s.y - 4 && ey <= s.y + s.h + 4)) pts.push([ex, ey]);
         }
         for (const [px, py] of pts) {
@@ -1141,6 +1214,7 @@ function endRound(text) {
 }
 
 function explode(p) {
+    if (p === local) unlockSkin('crispy'); // blown up by the Hot Potato
     p.out = true;
     p.isIt = false;
     popText(p.x + p.w / 2, p.y - 12, 'BOOM!', '#fb923c', 1);
@@ -1151,6 +1225,7 @@ function explode(p) {
 /** Round bookkeeping for the variants: fuses, auto-thaw, and end-of-round checks. */
 function tickRound(dt) {
     G.clock += dt;
+    trackSafeStreak(dt);
     if (G.swarm > 0) G.swarm -= dt;
     const R = G.round;
     if (R.timer > 0) {
@@ -1203,6 +1278,7 @@ function applyTag(a, b) {
         b.itChangedAt = Date.now();
 b.itSince = G.clock;
         if (isRemote(b)) bridge.send({ type: 'tagged', targetId: b.id, room: roomKey() });
+        if (a === local && addStat('infected') >= STAT_GOAL) unlockSkin('zombie');
         popText(b.x + b.w / 2, b.y - 10, 'INFECTED!', '#a3e635', 0.9);
         spawnParticles(burstX, burstY, '#a3e635', 16);
         G.tagFreeze = 0.3;
@@ -1250,6 +1326,7 @@ export function runTag(dt) {
             // Freeze Tag: a free runner touching a frozen teammate thaws them.
             if (G.mode === 'freeze' && !a.isIt && !b.isIt && b.frozen) {
                 b.frozen = false;
+                if (a === local && addStat('thawed') >= STAT_GOAL) unlockSkin('medic');
                 if (isRemote(b)) bridge.send({ type: 'thaw', targetId: b.id, room: roomKey() });
                 popText(b.x + b.w / 2, b.y - 10, 'THAWED', '#86efac', 0.8);
                 spawnParticles((a.x + b.x) / 2 + 7, (a.y + b.y) / 2 + 9, '#86efac', 14);
@@ -1336,6 +1413,7 @@ export function runOverdue(dt) {
     }
     if (host && OD.t < OVERDUE_GRACE) OD.diff = pickedDifficulty(); // a change before the floor moves counts for this round
     OD.t += dt;
+    if (!local.out) { noteBest('overdueBest', OD.t); if (OD.t >= OVERDUE_SECONDS) unlockSkin('clock'); } // alive for a minute
     OD.level += overdueSpeed(OD.t) * dt; // the others run this too between the host's snapshots, so it moves smoothly
     if (host) {
         OD.dots = OD.dots.filter((d) => d.y + d.h < overdueTop() - 4); // the floor swallowed these...
@@ -1377,7 +1455,7 @@ function catchRunner(r) {
     r.grapple.active = false;
     popText(r.x + r.w / 2, r.y - 12, 'OVERDUE!', '#f87171', 1);
     spawnParticles(r.x + r.w / 2, r.y + r.h / 2, '#ef4444', 22);
-    if (r === local) bridge.pushState();
+    if (r === local) { flushBest('overdueBest'); bridge.pushState(); }
 }
 function endOverdueRound() {
     OD.endText = 'Overdue (' + DIFF_LABEL[OD.diff] + ')! The team lasted ' + OD.t.toFixed(1) + 's and was on time ' + OD.collected + 'x';
@@ -1388,6 +1466,7 @@ function endOverdueRound() {
 /** The round ended (here, or on the host): banner, and your best time. */
 function roundOver() {
     OD.over = true;
+    flushBest('overdueBest');
     G.round.text = OD.endText;
     if (OD.t > OD.bests[OD.diff]) {
         OD.bests[OD.diff] = +OD.t.toFixed(2);
@@ -1638,10 +1717,28 @@ export function botInput(bot, target, dt, chase = bot.isIt) {
 export function drawRunner(r, label = null) {
     const { x, y, w, h } = r;
     const cx = x + w / 2;
+    if (r.devGlow && isPlatformer() && !r.ghost) { // beat the dev time on this map: a faint, slowly breathing yellow glow
+        ctx.save();
+        const cy = y + h / 2;
+        const rad = 26 + Math.sin(performance.now() * 0.003) * 2;
+        const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad);
+        g.addColorStop(0, 'rgba(250, 204, 21, 0.30)');
+        g.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
     ctx.save();
     if (r.pauseTimer > 0 || r.ghost) ctx.globalAlpha = 0.55; // bot frozen after a tag, or a race ghost
     if (r.out) ctx.globalAlpha = 0.28;                        // out of the round (Hot Potato, caught in Overdue)
-
+    const sk = SKIN_BY_ID[r.skin] || null;                   // a worn skin: its own colors, and extras drawn on top
+    const body = sk?.colors.body || r.bodyColor, hat = sk?.colors.hat || r.hatColor, scarfC = sk?.colors.scarf || r.scarfColor;
+    const lift = sk?.top || 0;                               // how far it stands above a normal hat (names and tags go over it)
+    const g = sk ? skinGeometry(r, performance.now()) : null;
+    if (sk?.alpha) ctx.globalAlpha *= sk.alpha;
+    sk?.before?.(ctx, g);
     if (r.grounded && !r.sliding) {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
         ctx.beginPath();
@@ -1650,52 +1747,64 @@ export function drawRunner(r, label = null) {
     }
 
     // Scarf
-    const wave = Math.sin(performance.now() * 0.015 + hashString(String(r.id))) * 2.5;
-    ctx.fillStyle = r.scarfColor;
-    ctx.beginPath();
-    ctx.moveTo(cx, y + (r.sliding ? 3 : 7));
-    ctx.lineTo(cx - r.facing * 9, y + (r.sliding ? 2 : 5) + wave);
-    ctx.lineTo(cx - r.facing * 7, y + (r.sliding ? 5 : 9) + wave);
-    ctx.closePath();
-    ctx.fill();
+    if (!sk?.noScarf) {
+        const wave = Math.sin(performance.now() * 0.015 + hashString(String(r.id))) * 2.5;
+        ctx.fillStyle = scarfC;
+        ctx.beginPath();
+        ctx.moveTo(cx, y + (r.sliding ? 3 : 7));
+        ctx.lineTo(cx - r.facing * 9, y + (r.sliding ? 2 : 5) + wave);
+        ctx.lineTo(cx - r.facing * 7, y + (r.sliding ? 5 : 9) + wave);
+        ctx.closePath();
+        ctx.fill();
+    }
 
     if (r.sliding) {
         // Low profile: no legs, flattened body
-        ctx.fillStyle = r.bodyColor;
+        ctx.fillStyle = body;
         ctx.beginPath();
         ctx.roundRect(x, y + 1, w + 2, h - 1, 4);
         ctx.fill();
-        ctx.fillStyle = r.hatColor;
-        ctx.beginPath();
-        ctx.arc(cx + r.facing * 4, y + 2, 4.5, Math.PI, 0);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(r.facing === 1 ? x + 9 : x + 3, y + 3, 2.3, 2.3);
+        if (!sk?.hideHat) {
+            ctx.fillStyle = hat;
+            ctx.beginPath();
+            ctx.arc(cx + r.facing * 4, y + 2, 4.5, Math.PI, 0);
+            ctx.fill();
+        }
+        if (!sk?.noEye) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(r.facing === 1 ? x + 9 : x + 3, y + 3, 2.3, 2.3);
+        }
     } else {
         // Legs
-        const swing = r.grounded ? Math.sin(r.walkCycle) * 3.2 : 2.5;
-        ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 2.2;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(x + 5, y + 13);
-        ctx.lineTo(x + 5 - swing, y + h);
-        ctx.moveTo(x + 9, y + 13);
-        ctx.lineTo(x + 9 + swing, y + h);
-        ctx.stroke();
+        if (!sk?.noLegs) {
+            const swing = r.grounded ? Math.sin(r.walkCycle) * 3.2 : 2.5;
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 2.2;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(x + 5, y + 13);
+            ctx.lineTo(x + 5 - swing, y + h);
+            ctx.moveTo(x + 9, y + 13);
+            ctx.lineTo(x + 9 + swing, y + h);
+            ctx.stroke();
+        }
         // Body, cap, eye
-        ctx.fillStyle = r.bodyColor;
+        ctx.fillStyle = body;
         ctx.beginPath();
         ctx.roundRect(x + 2, y + 4, w - 4, 10, 4);
         ctx.fill();
-        ctx.fillStyle = r.hatColor;
-        ctx.beginPath();
-        ctx.arc(cx, y + 4.5, 5.2, Math.PI, 0);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(r.facing === 1 ? x + 8.5 : x + 3, y + 4.2, 2.3, 2.3);
+        if (!sk?.hideHat) {
+            ctx.fillStyle = hat;
+            ctx.beginPath();
+            ctx.arc(cx, y + 4.5, 5.2, Math.PI, 0);
+            ctx.fill();
+        }
+        if (!sk?.noEye) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(r.facing === 1 ? x + 8.5 : x + 3, y + 4.2, 2.3, 2.3);
+        }
     }
-
+    sk?.draw?.(ctx, g);
     if (r.frozen) { // ice
         ctx.fillStyle = 'rgba(147, 197, 253, 0.6)';
         ctx.fillRect(x - 1, y + 1, w + 2, h);
@@ -1708,7 +1817,7 @@ export function drawRunner(r, label = null) {
         ctx.font = '700 8px Lato, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-        ctx.fillText(label, cx, y - 3);
+        ctx.fillText(label, cx, y - 3 - lift);
     }
     if (isTag() && r.isIt && !r.out) {
         ctx.shadowColor = 'rgba(245, 158, 11, 0.85)';
@@ -1716,19 +1825,38 @@ export function drawRunner(r, label = null) {
         ctx.font = '900 8px Lato, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = G.mode === 'infection' ? '#84cc16' : '#f59e0b';
-        ctx.fillText(G.mode === 'potato' ? 'POTATO' : 'IT!', cx, y - (label ? 13 : 6) + Math.sin(performance.now() * 0.008) * 2 - 3);
+        ctx.fillText(G.mode === 'potato' ? 'POTATO' : 'IT!', cx, y - (label ? 13 : 6) + Math.sin(performance.now() * 0.008) * 2 - 3 - lift);
         ctx.shadowBlur = 0;
         if (G.mode === 'potato') { // the fuse burning down
             const left = clamp(1 - (G.clock - r.itSince) / POTATO_FUSE, 0, 1);
             ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
-            ctx.fillRect(x - 3, y - (label ? 21 : 14), w + 6, 3);
+            ctx.fillRect(x - 3, y - (label ? 21 : 14) - lift, w + 6, 3);
             ctx.fillStyle = left > 0.35 ? '#fbbf24' : '#ef4444';
-            ctx.fillRect(x - 3, y - (label ? 21 : 14), (w + 6) * left, 3);
+            ctx.fillRect(x - 3, y - (label ? 21 : 14) - lift, (w + 6) * left, 3);
         }
     }
     ctx.restore();
 }
 
+/** Draw a runner wearing a skin onto another canvas (the Style menu's pictures). skin '' is the plain runner. state:
+ *  { facing, sliding, frozen } to show other poses. */
+export function drawSkinPreview(target, skin, w = 44, h = 56, scale = 2.4, state = {}) {
+    const saved = ctx;
+    ctx = target;
+    try {
+        const sk = SKIN_BY_ID[skin];
+        const p = PALETTES[G.paletteIndex % PALETTES.length];
+        target.save();
+        target.clearRect(0, 0, w, h);
+        const r = makeRunner('preview', { grounded: true, skin: sk ? skin : '', bodyColor: p.body, scarfColor: p.scarf, hatColor: p.hat, facing: state.facing || 1, sliding: !!state.sliding, frozen: !!state.frozen });
+        if (r.sliding) r.h = 7;
+        const rh = r.sliding ? 7 : 18;
+        const up = Math.max(sk?.pad || 0, sk?.top || 0); // room for what stands above the head
+        target.setTransform(scale, 0, 0, scale, (w - 14 * scale) / 2, (h - (rh + up + 3) * scale) / 2 + up * scale);
+        drawRunner(r);
+        target.restore();
+    } finally { ctx = saved; }
+}
 export function drawGrapple(r) {
     if (!r.grapple.active) return;
     const sx = r.x + r.w / 2;
@@ -1736,7 +1864,7 @@ export function drawGrapple(r) {
     const { ax, ay } = r.grapple;
     ctx.save();
     ctx.lineCap = 'round';
-    ctx.strokeStyle = r.scarfColor;
+    ctx.strokeStyle = SKIN_BY_ID[r.skin]?.colors.scarf || r.scarfColor;
     ctx.globalAlpha = 0.45;
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -1855,8 +1983,11 @@ export function drawDebug() {
 // ===========================================================================
 // The Platformer plays on its own level instead of the page. A level is a plain JSON file (see README):
 //   cards   solid boxes        ledges  one-way platforms      springs  bouncy pads
-//   flags   checkpoints, in order (the last one finishes the race)       pickups  coins (editor only for now)
+//   flags   checkpoints, in order (the last one finishes the race)       pickups  coins: they refill your dashes
 //   boosts  speed boost zones you pass through: they bring you up to their speed (power) their way (dir, in degrees)
+//   blockers  phase blockers: not solid; when you are pushed out of a card you phased into, you never land in one
+//   flags   type: none (checkpoint, in order), "any" (finish: any one of them, after the checkpoints), "trigger"
+//           (touch it and every object with the same key appears). Objects with a key are hidden until then.
 //   spawn   where you start (the point your feet stand on)
 // Every level is LEVEL_W x LEVEL_H design units, (0, 0) is the top-left corner and the floor is y = LEVEL_H.
 // Anything that comes from outside (a file, a link, another player) goes through sanitizeLevel first.
@@ -1879,6 +2010,7 @@ export function defaultLevel() {
         ledges: [],
         springs: [],
         boosts: [],
+        blockers: [],
         flags: [{ x: 960, y: 500 }],
         pickups: [],
         texts: [],
@@ -1900,7 +2032,24 @@ function cleanRect(o, minW, minH, fixedH, isCard = false) {
     const rect = { x, y, w, h, dim: DIMS.includes(o.dim) ? o.dim : 'both' };
     if (isCard && o.noWallJump === true) rect.noWallJump = true; // these two are only written when they are on
     if (isCard && o.noGrapple === true) rect.noGrapple = true;
+    if (isCard && PHASE_EXITS.includes(o.phaseExit)) rect.phaseExit = o.phaseExit; // phase into it: out this side (not written = nearest)
+    const key = cleanKey(o.key);
+    if (key) rect.key = key; // hidden until a trigger flag with this key is touched
     return rect;
+}
+/** A card's phase exit: phasing into it (flipping dimension, or it appearing on you) always pushes you out of this side, even
+ *  straight through the whole card. Cards without one push you out the usual way. */
+export const PHASE_EXITS = ['left', 'right', 'up', 'down'];
+/** Trigger keys: whole numbers 1 to KEY_MAX (0 or anything else = no key). */
+export const KEY_MAX = 99;
+const cleanKey = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= KEY_MAX ? n : 0; };
+/** A flag: a checkpoint (no type), a finish flag ("any") or a trigger flag ("trigger", with a key). */
+function cleanFlag(o) {
+    const p = cleanPoint(o);
+    if (!p) return null;
+    if (o.type === 'any') p.type = 'any';
+    else if (o.type === 'trigger') { p.type = 'trigger'; p.key = cleanKey(o.key) || 1; }
+    return p;
 }
 
 /** Speed boosts: 8 directions (degrees, 0 = right, 90 = up), power in speed units. */
@@ -1938,7 +2087,7 @@ const cleanList = (list, fn) => (Array.isArray(list) ? list.slice(0, MAX_OBJECTS
  *  from the input (extra keys, huge lists, odd types) survives. */
 export function sanitizeLevel(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    if (!['spawn', 'cards', 'ledges', 'springs', 'boosts', 'flags', 'pickups', 'texts'].some((k) => k in raw)) return null; // not a level at all
+    if (!['spawn', 'cards', 'ledges', 'springs', 'boosts', 'blockers', 'flags', 'pickups', 'texts'].some((k) => k in raw)) return null; // not a level at all
     const name = String(raw.name ?? 'Untitled').replace(/[^\w .\-]/g, '').trim().slice(0, 40) || 'Untitled';
     return {
         name,
@@ -1947,7 +2096,8 @@ export function sanitizeLevel(raw) {
         ledges: cleanList(raw.ledges, (o) => cleanRect(o, 8, 4, 12)),
         springs: cleanList(raw.springs, (o) => cleanRect(o, 16, 4, 14)),
         boosts: cleanList(raw.boosts, cleanBoost),
-        flags: cleanList(raw.flags, cleanPoint),
+        blockers: cleanList(raw.blockers, (o) => cleanRect(o, 8, 8)),
+        flags: cleanList(raw.flags, cleanFlag),
         pickups: cleanList(raw.pickups, cleanPoint),
         texts: cleanList(raw.texts, cleanText),
     };
@@ -1963,8 +2113,8 @@ function loadSavedLevel() {
 /** The level being played or edited. */
 export const LEVEL = { data: defaultLevel() };
 
-/** The built-in maps in play order (read from maps/index.json). index is -1 while you are on your own map. */
-export const MAPS = { list: [{ name: LEVEL.data.name, level: defaultLevel() }], index: 0 };
+/** The built-in maps in play order (read from maps/1-index.json). index is -1 while you are on your own map. */
+export const MAPS = { list: [{ name: LEVEL.data.name, level: defaultLevel() }], index: 0, loaded: false }; // loaded: the list came from the maps folder
 
 // --- best times -------------------------------------------------------------
 // Every map (told apart by its layout, not its name) keeps your best time and the ghost of that run in the
@@ -1991,6 +2141,7 @@ export function levelToJson(L = LEVEL.data) {
   "ledges": ${rows(L.ledges)},
   "springs": ${rows(L.springs)},
   "boosts": ${rows(L.boosts)},
+  "blockers": ${rows(L.blockers)},
   "flags": ${rows(L.flags)},
   "pickups": ${rows(L.pickups)},
   "texts": ${rows(L.texts)}
@@ -2021,7 +2172,7 @@ export function applyLevel(raw) {
 }
 
 export function clearLevel() {
-    setLevel({ name: 'Untitled', spawn: { x: 100, y: LEVEL_H }, cards: [], ledges: [], springs: [], boosts: [], flags: [], pickups: [], texts: [] });
+    setLevel({ name: 'Untitled', spawn: { x: 100, y: LEVEL_H }, cards: [], ledges: [], springs: [], boosts: [], blockers: [], flags: [], pickups: [], texts: [] });
     saveLevelLocal();
 }
 
@@ -2036,6 +2187,7 @@ export function setLevelName(name) {
 function levelSignature(L = LEVEL.data) {
     const parts = [L.spawn, L.cards, L.ledges, L.springs, L.flags, L.pickups]; // not the name or the texts
     if (L.boosts.length) parts.push(L.boosts); // only when there are any, so maps without boosts keep their best times
+    if (L.blockers.length) parts.push({ blockers: L.blockers });
     return JSON.stringify(parts);
 }
 
@@ -2045,21 +2197,52 @@ export function mapKey(L = LEVEL.data) {
     return hashString(s).toString(36) + '.' + s.length;
 }
 
+const RECORD_KEY = /^[a-z0-9]{1,10}\.\d{1,6}$/;
+/** One saved record, checked: anything from storage or from an account goes through this. null if it is not usable. */
+function cleanRecord(key, rec) {
+    if (!RECORD_KEY.test(key) || !rec || typeof rec !== 'object') return null;
+    const best = Number(rec.best);
+    if (!(best > 0 && best < 3600)) return null;
+    const ghost = Array.isArray(rec.ghost)
+        ? rec.ghost.slice(0, 3000).filter((g) => Array.isArray(g) && Number.isFinite(g[0]) && Number.isFinite(g[1])).map((g) => [g[0], g[1], g[2] === -1 ? -1 : 1])
+        : [];
+    return { best, ghost, at: Number(rec.at) || 0, s: rec.s === 1 ? 1 : 0 }; // s: the ghost starts at GO
+}
 function loadRecords() {
     const out = {};
     try {
         const raw = JSON.parse(localStorage.getItem(RECORDS_KEY) || '{}');
         for (const [key, rec] of Object.entries(raw).slice(0, 100)) { // anything odd in storage is ignored
-            if (!/^[a-z0-9]{1,10}\.\d{1,6}$/.test(key) || !rec || typeof rec !== 'object') continue;
-            const best = Number(rec.best);
-            if (!(best > 0 && best < 3600)) continue;
-            const ghost = Array.isArray(rec.ghost)
-                ? rec.ghost.slice(0, 3000).filter((g) => Array.isArray(g) && Number.isFinite(g[0]) && Number.isFinite(g[1])).map((g) => [g[0], g[1], g[2] === -1 ? -1 : 1])
-                : [];
-            out[key] = { best, ghost, at: Number(rec.at) || 0 };
+            const r = cleanRecord(key, rec);
+            if (r) out[key] = r;
         }
     } catch (e) { /* no storage, or it holds garbage: start empty */ }
     return out;
+}
+// --- accounts: the app (cloud.js) copies records to and from an account; the faster time always wins ----------
+/** A copy of every saved record: { key: { best, ghost, at, s } }. */
+export const getRecords = () => JSON.parse(JSON.stringify(RECORDS));
+export const hasRecords = () => Object.keys(RECORDS).length > 0;
+/** Merge records from an account: [{ key, best, ghost, at, s }]. A faster time replaces the one saved here. Returns
+ *  the keys whose time here is faster than the account's (or missing there), so they can be sent up. */
+export function mergeRecords(list) {
+    const remote = new Map();
+    for (const item of (Array.isArray(list) ? list : []).slice(0, 200)) {
+        const r = cleanRecord(String(item?.key || ''), item);
+        if (r) remote.set(item.key, r);
+    }
+    let changed = false;
+    for (const [key, r] of remote) if (!RECORDS[key] || r.best < RECORDS[key].best) { RECORDS[key] = r; changed = true; }
+    const push = Object.keys(RECORDS).filter((k) => !remote.has(k) || RECORDS[k].best < remote.get(k).best);
+    if (changed) { saveRecords(); syncRecord(); bridge.mapChanged(); checkProgressUnlocks(); }
+    return { changed, push };
+}
+/** Remove every saved time from this browser (the account keeps its own copy). */
+export function clearRecords() {
+    for (const k of Object.keys(RECORDS)) delete RECORDS[k];
+    saveRecords();
+    syncRecord();
+    bridge.mapChanged();
 }
 
 function saveRecords() {
@@ -2078,6 +2261,7 @@ function syncRecord() {
     R.sig = levelSignature();
     R.best = rec ? rec.best : null;
     R.ghost = rec ? rec.ghost : [];
+    R.ghostStart = !rec || rec.s === 1; // older ghosts begin 0.1 s in; their start point is worked out when drawn
     R.rec = [];
 }
 
@@ -2091,12 +2275,322 @@ export function campaign() {
     return { rows, done, total: rows.length, sum: rows.length && done === rows.length ? rows.reduce((s, r) => s + r.best, 0) : null };
 }
 
+// ===========================================================================
+// SKINS AND UNLOCKS
+// ===========================================================================
+// Skins (skins.js) are earned. Which ones you have, and the counters behind some of them, are saved in this browser
+// and, with an account, follow you: unlocks are added together and counters keep the larger value.
+//   grad     every level finished              gold    Gold time or better on every level that has a dev ghost
+//   ghost    faster than the dev time on every level that has a dev ghost
+//   ninja    30 s un-tagged against hard bots, no other players        clock    alive for a minute in Overdue
+//   crispy   blown up by the Hot Potato        medic   10 runners unfrozen       zombie   10 runners infected
+//   builder  a map saved from the level editor
+const UNLOCKS_KEY = 'scb-unlocks';
+const STATS_KEY = 'scb-stats';
+const STAT_NAMES = ['thawed', 'infected', 'safeBest', 'overdueBest'];
+export const SAFE_SECONDS = 30;
+export const OVERDUE_SECONDS = 60;
+export const STAT_GOAL = 10;
+function loadUnlocks() {
+    const out = {};
+    try { for (const [id, at] of Object.entries(JSON.parse(localStorage.getItem(UNLOCKS_KEY) || '{}'))) if (SKIN_BY_ID[id] && !SKIN_BY_ID[id].devOnly) out[id] = Number(at) || 1; } catch (e) { /* none yet */ }
+    return out;
+}
+function loadStats() {
+    const out = Object.fromEntries(STAT_NAMES.map((k) => [k, 0]));
+    try { const raw = JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); for (const k of STAT_NAMES) { const v = Number(raw[k]); if (v > 0 && v < 1e6) out[k] = v; } } catch (e) { /* none yet */ }
+    return out;
+}
+const UNLOCKED = loadUnlocks(); // skin id -> when it was earned
+const STATS = loadStats();
+const saveUnlocks = () => { try { localStorage.setItem(UNLOCKS_KEY, JSON.stringify(UNLOCKED)); } catch (e) { /* storage blocked */ } };
+const saveStats = () => { try { localStorage.setItem(STATS_KEY, JSON.stringify(STATS)); } catch (e) { /* storage blocked */ } };
+export const ownsSkin = (id) => id in UNLOCKED;
+// Skins granted to your account by the developer (the grants collection in the database, which only the project owner
+// can write). They are held in memory only, read after signing in, and let you wear a skin without earning it. A
+// dev-only skin (the Dev Devil) can be worn this way and no other way: there is nothing in the game that unlocks it.
+const GRANTED = new Set();
+/** What you may wear: a skin granted to your account, or one you have earned. Developer mode can also try every
+ *  skin that can be earned (not the dev-only ones). */
+export const canWearSkin = (id) => {
+    const s = SKIN_BY_ID[id];
+    return !!s && (GRANTED.has(id) || (!s.devOnly && (DEV || ownsSkin(id))));
+};
+/** The account's grants (a list of skin ids), or [] after signing out. A worn skin you no longer have is taken off. */
+export function setGrants(list) {
+    GRANTED.clear();
+    for (const id of Array.isArray(list) ? list : []) if (SKIN_BY_ID[id]) GRANTED.add(id);
+    if (G.skin && !canWearSkin(G.skin)) setSkin('');
+    bridge.grantsChanged();
+}
+export const validSkin = (id) => (SKIN_BY_ID[id] ? id : '');
+/** Wear a skin ('' = none). Returns false if it is not yours yet. */
+export function setSkin(id) {
+    if (id && !canWearSkin(id)) return false;
+    G.skin = id || '';
+    local.skin = G.skin;
+    return true;
+}
+/** Earn a skin: a message, and the account is told. */
+export function unlockSkin(id) {
+    if (!SKIN_BY_ID[id] || SKIN_BY_ID[id].devOnly || id in UNLOCKED) return false; // dev-only skins cannot be earned
+    UNLOCKED[id] = Date.now();
+    saveUnlocks();
+    popText(local.x + local.w / 2, local.y - 26, 'NEW SKIN!', '#fbbf24', 1.8);
+    spawnParticles(local.x + local.w / 2, local.y + local.h / 2, '#fbbf24', 24);
+    bridge.unlocked(id);
+    bridge.progressChanged();
+    return true;
+}
+function addStat(name) {
+    STATS[name] = (STATS[name] || 0) + 1;
+    saveStats();
+    bridge.progressChanged();
+    return STATS[name];
+}
+const dirtyBest = {};
+const savedFloor = {};
+/** A best that grows every frame (a streak, a round): kept in memory, saved about once a second, sent to the account when it ends. */
+function noteBest(name, v) {
+    if (!(v > STATS[name])) return;
+    STATS[name] = v;
+    dirtyBest[name] = true;
+    if (Math.floor(v) > (savedFloor[name] || 0)) { savedFloor[name] = Math.floor(v); saveStats(); }
+}
+function flushBest(name) {
+    if (!dirtyBest[name]) return;
+    dirtyBest[name] = false;
+    saveStats();
+    bridge.progressChanged();
+}
+/** Staying un-tagged ("not IT") against hard bots with nobody else in the room: the Shadow Ninja streak. */
+function trackSafeStreak(dt) {
+    const bs = activeBots();
+    const ok = G.remotes.size === 0 && bs.length > 0 && bs.every((b) => b.level === 'hard')
+        && !local.isIt && !local.frozen && !local.out && G.round.timer <= 0;
+    if (!ok) { if (G.safeFor > 0) { G.safeFor = 0; flushBest('safeBest'); } return; }
+    G.safeFor += dt;
+    noteBest('safeBest', G.safeFor);
+    if (G.safeFor >= SAFE_SECONDS) unlockSkin('ninja');
+}
+/** How many levels with a dev ghost you have Gold (or better) and the dev time on. */
+function medalTally() {
+    let withGhost = 0, golds = 0, devs = 0;
+    for (const m of MAPS.list) {
+        const mi = medalInfo(m.level);
+        if (!mi) continue;
+        withGhost++;
+        if (mi.medal && (mi.medal.id === 'gold' || mi.medal.id === 'dev')) golds++;
+        if (mi.beatDev) devs++;
+    }
+    return { withGhost, golds, devs };
+}
+/** The three skins that come from your times: the campaign, every Gold time, every dev time. */
+export function checkProgressUnlocks() {
+    if (!MAPS.loaded) return; // the level list is still the single built-in map
+    const c = campaign();
+    if (c.total && c.done === c.total) unlockSkin('grad');
+    const t = medalTally();
+    if (t.withGhost && t.golds === t.withGhost) unlockSkin('gold');
+    if (t.withGhost && t.devs === t.withGhost) unlockSkin('ghost');
+}
+/** The Save file button in the level editor: a map with something to stand on and a flag counts as made. */
+export function mapMade() {
+    if (LEVEL.data.cards.length && LEVEL.data.flags.length) unlockSkin('builder');
+}
+/** Where you are on a skin, for the Style menu. */
+export function skinProgress(id) {
+    const f = (v, goal) => `${Math.min(Math.floor(v), goal)} / ${goal}`;
+    if (id === 'grad') { const c = campaign(); return `${c.done} / ${c.total} levels`; }
+    if (id === 'gold' || id === 'ghost') { const t = medalTally(); return `${id === 'gold' ? t.golds : t.devs} / ${t.withGhost} levels`; }
+    if (id === 'ninja') return `best ${f(STATS.safeBest, SAFE_SECONDS)} s`;
+    if (id === 'clock') return `best ${f(STATS.overdueBest, OVERDUE_SECONDS)} s`;
+    if (id === 'medic') return f(STATS.thawed, STAT_GOAL);
+    if (id === 'zombie') return f(STATS.infected, STAT_GOAL);
+    return '';
+}
+// --- accounts: unlocks are added together, counters keep the larger value ---------------------------------------
+export function getProgress() { return { unlocks: Object.keys(UNLOCKED), stats: { ...STATS } }; }
+export const hasLocalProgress = () => Object.keys(UNLOCKED).length > 0 || STAT_NAMES.some((k) => STATS[k] > 0);
+/** Merge progress from an account. Returns { changed: this device learned something, localAhead: this device knows more }. */
+export function mergeProgress(remote) {
+    let changed = false, localAhead = false;
+    const ids = new Set((Array.isArray(remote?.unlocks) ? remote.unlocks : []).filter((id) => SKIN_BY_ID[id] && !SKIN_BY_ID[id].devOnly));
+    for (const id of ids) if (!(id in UNLOCKED)) { UNLOCKED[id] = Date.now(); changed = true; }
+    for (const id of Object.keys(UNLOCKED)) if (!ids.has(id)) localAhead = true;
+    const rs = remote && typeof remote.stats === 'object' && remote.stats ? remote.stats : {};
+    for (const k of STAT_NAMES) {
+        const rv = Number(rs[k]) > 0 && Number(rs[k]) < 1e6 ? Number(rs[k]) : 0;
+        if (rv > STATS[k]) { STATS[k] = rv; changed = true; } else if (STATS[k] > rv) localAhead = true;
+    }
+    if (changed) { saveUnlocks(); saveStats(); bridge.mapChanged(); }
+    return { changed, localAhead };
+}
+/** Everything saved here that belongs to an account: times, ghosts, skins and counters (and the skin being worn). */
+export const hasLocalData = () => hasRecords() || hasLocalProgress();
+export function clearLocalData() {
+    clearRecords();
+    for (const k of Object.keys(UNLOCKED)) delete UNLOCKED[k];
+    for (const k of STAT_NAMES) STATS[k] = 0;
+    saveUnlocks();
+    saveStats();
+    setSkin('');
+    bridge.mapChanged();
+}
+// --- dev ghosts and medals --------------------------------------------------
+// The dev's best runs live in the dev-ghosts folder (listed in dev-ghosts/1-index.json), one file per map, matched to a
+// map by its layout key. A map with a dev ghost has medals: Bronze, Silver and Gold times a little slower than the dev
+// time, and Dev for beating it. Players only see the next medal to aim for. The Dev ghost (and the dev time) show
+// once they have Gold, so the dev's times never put anyone off, and go away again once they beat the dev time. Beating the dev time gives you a faint yellow glow on
+// that map. In developer mode the Dev ghost always shows, and (with the switch on) beating it downloads the new file.
+export const MEDALS = [ // best first; mul: how much slower than the dev time
+    { id: 'dev', label: 'Dev', icon: '★', mul: 1 },
+    { id: 'gold', label: 'Gold', icon: '🥇', mul: 1.15 },
+    { id: 'silver', label: 'Silver', icon: '🥈', mul: 1.35 },
+    { id: 'bronze', label: 'Bronze', icon: '🥉', mul: 1.7 },
+];
+const DEV_GHOSTS = new Map(); // layout key -> { map, time, frames, start }
+const DEV_AUTOSAVE_KEY = 'scb-dev-ghost-autosave';
+export const DEV_GHOST_OPTS = { autoSave: (() => { try { return localStorage.getItem(DEV_AUTOSAVE_KEY) === '1'; } catch (e) { return false; } })() };
+export function setDevGhostAutoSave(on) {
+    DEV_GHOST_OPTS.autoSave = !!on;
+    try { localStorage.setItem(DEV_AUTOSAVE_KEY, on ? '1' : ''); } catch (e) { /* storage blocked */ }
+}
+/** A ghost file (from the dev-ghosts folder), checked like everything else that is loaded. */
+function cleanDevGhost(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const key = String(raw.key || '');
+    const time = Number(raw.time);
+    if (!/^[a-z0-9]{1,10}\.\d{1,6}$/.test(key) || !(time > 0 && time < 3600)) return null;
+    const frames = (Array.isArray(raw.frames) ? raw.frames : []).slice(0, 3000)
+        .filter((g) => Array.isArray(g) && Number.isFinite(g[0]) && Number.isFinite(g[1])).map((g) => [g[0], g[1], g[2] === -1 ? -1 : 1]);
+    if (!frames.length) return null;
+    const medals = {}; // optional hand-set medal times (seconds) instead of the automatic ones
+    for (const id of MEDAL_IDS) { const v = Number(raw[id]); if (v > 0 && v < 3600) medals[id] = Math.round(v * 1000) / 1000; }
+    return { key, time, frames, start: raw.start === true, medals, map: String(raw.map || '').replace(/[^\w .\-]/g, '').slice(0, 40) };
+}
+const MEDAL_IDS = ['gold', 'silver', 'bronze'];
+/** A dev ghost as a file (the format the dev-ghosts folder uses). */
+const ghostFile = (g) => ({ format: 'super-class-bros-ghost', version: 2, map: g.map, key: g.key, time: +g.time.toFixed(3), ...g.medals, start: g.start, frames: g.frames });
+/** The app loads the dev-ghosts folder and hands the files over. */
+export function setDevGhosts(raws) {
+    DEV_GHOSTS.clear();
+    for (const raw of Array.isArray(raws) ? raws : []) {
+        const g = cleanDevGhost(raw);
+        if (g && !(DEV_GHOSTS.get(g.key)?.time < g.time)) DEV_GHOSTS.set(g.key, g); // two files for one layout: the faster wins
+    }
+    bridge.mapChanged();
+    checkProgressUnlocks();
+}
+export const devGhostOf = (L = LEVEL.data) => DEV_GHOSTS.get(mapKey(L)) || null;
+/** Medal times are rounded up to the tenth of a second (the dev time is not). */
+export const ceilTenth = (t) => Math.ceil(t * 10 - 1e-6) / 10;
+/** A medal's time: the dev time for Dev; a hand-set time from the ghost file if it has one; otherwise MEDALS'
+ *  multiplier, of the dev time, or (when Gold is set by hand) of the Gold time, so Silver and Bronze stay slower. */
+function medalTime(g, m) {
+    if (m.id === 'dev') return g.time;
+    if (g.medals?.[m.id]) return ceilTenth(g.medals[m.id]);
+    const gold = g.medals?.gold;
+    const base = gold ? gold / MEDALS.find((x) => x.id === 'gold').mul : g.time;
+    return ceilTenth(base * m.mul);
+}
+const hasMedal = (best, g, m) => best !== null && (m.id === 'dev' ? best < g.time : best <= medalTime(g, m));
+/** Medals on a map: the one you have, the next one to aim for, and whether you may see the Dev ghost. */
+export function medalInfo(L = LEVEL.data, best = bestTimeOf(L)) {
+    const g = devGhostOf(L);
+    if (!g) return null;
+    const i = MEDALS.findIndex((m) => hasMedal(best, g, m));
+    const medal = i >= 0 ? MEDALS[i] : null;
+    const nextM = i === 0 ? null : MEDALS[i < 0 ? MEDALS.length - 1 : i - 1];
+    return {
+        dev: g.time, medal, beatDev: medal?.id === 'dev',
+        next: nextM ? { ...nextM, time: medalTime(g, nextM) } : null,
+        times: Object.fromEntries(MEDALS.map((m) => [m.id, medalTime(g, m)])),
+        seeDev: DEV || i === 1, // only while you have Gold and have not beaten the dev yet (always in developer mode)
+    };
+}
+/** Where you stand when GO shows: the spawn point, after falling for the countdown. For older ghosts that start
+ *  0.1 s into the run. Worked out once per layout. */
+let startCache = { sig: '', pt: null };
+function ghostStartPoint() {
+    const sig = levelSignature();
+    if (startCache.sig === sig) return startCache.pt;
+    const p = levelSpawn();
+    const probe = makeRunner('probe', { x: p.x, y: p.y });
+    const dim = PF.dim;
+    if (dim !== 0) { PF.dim = 0; scanWorld(); }
+    for (let i = 0; i < COUNTDOWN * 60; i++) stepRunner(probe, 1 / 60, NO_INPUT);
+    if (dim !== 0) { PF.dim = dim; scanWorld(); }
+    startCache = { sig, pt: [+probe.x.toFixed(1), +probe.y.toFixed(1), 1] };
+    return startCache.pt;
+}
+/** A ghost's frames with the start point first (sample i is at i x 0.1 s). */
+const withStart = (frames, hasStart) => (hasStart || !frames.length ? frames : [ghostStartPoint(), ...frames]);
+function ghostPos(frames, t) {
+    const k = Math.max(0, t / 0.1);
+    const a = frames[Math.min(frames.length - 1, Math.floor(k))];
+    const b = frames[Math.min(frames.length - 1, Math.floor(k) + 1)];
+    const f = k - Math.floor(k);
+    return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, facing: a[2] };
+}
+/** Developer mode with the switch on: a run faster than the dev ghost (or the first run on a map without one) becomes
+ *  the new dev ghost. The file is downloaded (put it in the dev-ghosts folder, replacing the old one). */
+function maybeSaveDevGhost(time, frames) {
+    if (!DEV || !DEV_GHOST_OPTS.autoSave) return '';
+    const old = devGhostOf();
+    if (old && !(time < old.time)) return '';
+    const data = { format: 'super-class-bros-ghost', version: 2, map: LEVEL.data.name, key: mapKey(), time: +time.toFixed(3), ...(old?.medals || {}), start: true, frames: frames.slice(0, 3000) }; // keeps hand-set medal times
+    DEV_GHOSTS.set(data.key, cleanDevGhost(data)); // use it straight away
+    const name = `ghost-${LEVEL.data.name}.json`;
+    bridge.saveGhost(data, name);
+    return `   New dev ghost: ${name} downloaded (put it in dev-ghosts)`;
+}
+// --- developer console commands (scb.run(), scb.medals(), scb.setMedal()) ---------------------------------
+const roundT = (t) => +t.toFixed(3);
+/** Download a run on this level as a ghost file, whatever its time: 'best' (your best, the default) or 'last' (the
+ *  last run you finished). The file is in the dev ghost format, so it can be used as one. */
+export function exportRun(which = 'best') {
+    const R = PF.race;
+    const run = which === 'last' ? R.lastRun : R.best !== null ? { time: R.best, frames: withStart(R.ghost, R.ghostStart) } : null;
+    if (!run || !run.frames?.length) return `No ${which === 'last' ? 'finished run' : 'best time'} on this level yet.`;
+    const data = { format: 'super-class-bros-ghost', version: 2, map: LEVEL.data.name, key: mapKey(), time: roundT(run.time), start: true, frames: run.frames.slice(0, 3000) };
+    const name = `run-${LEVEL.data.name}-${fmtTime(run.time).replace(':', 'm')}.json`;
+    bridge.saveGhost(data, name);
+    return `${name} downloaded (${fmtTime(run.time)}, ${data.frames.length} frames)`;
+}
+/** This level's dev time and medal times (and which ones are hand-set). */
+export function medalTimes() {
+    const g = devGhostOf();
+    if (!g) return 'This level has no dev ghost yet, so no medals.';
+    const mi = medalInfo();
+    const list = MEDALS.map((m) => `${m.icon} ${m.label} ${fmtTime(mi.times[m.id])}${m.id === 'dev' ? '' : g.medals[m.id] ? ' (set by hand)' : ' (automatic)'}`).join('   ');
+    const t = MEDALS.map((m) => mi.times[m.id]); // should get slower: dev, gold, silver, bronze
+    const bad = t.some((v, i) => i > 0 && v < t[i - 1]);
+    return bad ? `${list}\nWarning: these are out of order (each medal should be slower than the one above it). Set the others too.` : list;
+}
+/** Set a medal time on this level's dev ghost: setMedal('gold') uses your best time here, setMedal('gold', 1.4) sets
+ *  1.4 s, setMedal('gold', null) goes back to the automatic time. Rounded up to the tenth. Downloads the updated
+ *  ghost-<map>.json. */
+export function setMedal(id, seconds) {
+    if (!MEDAL_IDS.includes(id)) return `Use 'gold', 'silver' or 'bronze'.`;
+    const g = devGhostOf();
+    if (!g) return 'This level has no dev ghost yet: record one first (Auto-save in the Developer box).';
+    const t = seconds === undefined ? PF.race.best : seconds;
+    if (t === null) delete g.medals[id];
+    else if (!(Number(t) > 0 && Number(t) < 3600)) return seconds === undefined ? 'No best time on this level yet.' : 'That is not a time in seconds.';
+    else g.medals[id] = ceilTenth(Number(t)); // medal times are whole tenths, rounded up
+    const name = `ghost-${LEVEL.data.name}.json`;
+    bridge.saveGhost(ghostFile(g), name);
+    bridge.mapChanged();
+    return `${medalTimes()}\n${name} downloaded: put it in dev-ghosts, replacing the old one.`;
+}
 /** Forget the best time and ghost of a map (the one on screen unless told otherwise). */
 export function resetRecord(L = LEVEL.data) {
     const key = mapKey(L);
     const had = !!RECORDS[key];
     delete RECORDS[key];
     saveRecords();
+    if (had) bridge.recordChanged(key, null);
     if (key === mapKey()) { PF.race.best = null; PF.race.ghost = []; PF.race.rec = []; }
     bridge.mapChanged();
     return had;
@@ -2131,6 +2625,8 @@ export function setBuiltinMaps(raws) {
         loadMap(Math.min(MAPS.index, list.length - 1));
         if (G.active && isPlatformer()) bridge.respawn();
     } else bridge.mapChanged();
+    MAPS.loaded = true;
+    checkProgressUnlocks();
     return true;
 }
 
@@ -2176,12 +2672,14 @@ function buildLevelWorld() {
     const L = LEVEL.data;
     const useDim = PF.dimensions && !EDIT.on;
     const cur = PF.dim ? 'b' : 'a';
-    const show = (o) => !useDim || o.dim === 'both' || o.dim === cur;
+    const show = (o) => (EDIT.on || !o.key || PF.triggered.has(o.key)) && (!useDim || o.dim === 'both' || o.dim === cur);
     const box = (o, extra = {}) => ({ x: o.x, y: o.y, w: o.w, h: o.h, ...extra });
-    G.solids = L.cards.filter(show).map((o) => box(o, { noWallJump: !!o.noWallJump, noGrapple: !!o.noGrapple }));
+    G.solids = L.cards.filter(show).map((o) => box(o, { noWallJump: !!o.noWallJump, noGrapple: !!o.noGrapple, phaseExit: o.phaseExit || null }));
+    PF.phaseExits = G.solids.some((s) => s.phaseExit);
     G.platforms = [...L.ledges.filter(show).map((o) => box(o)), ...L.springs.filter(show).map((o) => box(o, { spring: true }))];
     PF.pickups = L.pickups.map((p, id) => ({ id, x: p.x, y: p.y }));
     PF.boosts = L.boosts.map((o, id) => ({ ...o, id })).filter(show);
+    PF.blockers = L.blockers.filter(show).map((o) => box(o));
 }
 
 // --- editor model ----------------------------------------------------------
@@ -2192,17 +2690,19 @@ export const EDIT = {
     on: false, tool: 'select', snap: 10, dim: 'both',
     sel: null, sels: [], drag: null, box: null,
     boostDir: 0, boostPower: BOOST_POWER.def, // what the next boost gets (the last ones you picked)
+    flagType: 'order', flagKey: 1,            // what the next flag gets
     clip: null, pasteCount: 0, hover: { x: 0, y: 0 }, hoverSet: false,
 };
 
-const TOOL_KIND = { card: 'cards', nwcard: 'cards', ledge: 'ledges', spring: 'springs', boost: 'boosts', flag: 'flags', pickup: 'pickups' };
+const TOOL_KIND = { card: 'cards', nwcard: 'cards', ledge: 'ledges', spring: 'springs', boost: 'boosts', blocker: 'blockers', flag: 'flags', pickup: 'pickups' };
 const RECT_SPEC = {
     cards: { minW: 16, minH: 16, defW: 160, defH: 120 },
     ledges: { minW: 16, fixedH: 12, defW: 120 },
     springs: { minW: 24, fixedH: 14, defW: 80 },
     boosts: { minW: 16, minH: 16, defW: 60, defH: 60 },
+    blockers: { minW: 8, minH: 8, defW: 60, defH: 60 },
 };
-const LISTS = ['cards', 'ledges', 'springs', 'boosts', 'flags', 'pickups', 'texts'];
+const LISTS = ['cards', 'ledges', 'springs', 'boosts', 'blockers', 'flags', 'pickups', 'texts'];
 const isRectKind = (k) => k in RECT_SPEC;
 const snapv = (v) => (EDIT.snap ? Math.round(v / EDIT.snap) * EDIT.snap : Math.round(v));
 const same = (a, b) => a.kind === b.kind && a.index === b.index;
@@ -2259,7 +2759,7 @@ function hitTest(x, y) {
     for (const kind of ['texts', 'flags', 'pickups']) {
         for (let i = L[kind].length - 1; i >= 0; i--) if (inside(boundsOf(kind, L[kind][i]), x, y, 2)) return { kind, index: i };
     }
-    for (const kind of ['springs', 'ledges', 'boosts', 'cards']) {
+    for (const kind of ['springs', 'ledges', 'boosts', 'blockers', 'cards']) {
         for (let i = L[kind].length - 1; i >= 0; i--) {
             const o = L[kind][i];
             if (!inside(boundsOf(kind, o), x, y, kind === 'cards' ? 0 : 3)) continue;
@@ -2383,6 +2883,7 @@ export function editorPointer(type, rawX, rawY, additive = false) {
             const kind = TOOL_KIND[tool];
             if (L[kind].length >= MAX_OBJECTS) return;
             const p = { x: snapv(x), y: snapv(y) };
+            if (kind === 'flags' && EDIT.flagType !== 'order') { p.type = EDIT.flagType; if (p.type === 'trigger') p.key = EDIT.flagKey; }
             fit(kind, p);
             L[kind].push(p);
             setSel([{ kind, index: L[kind].length - 1 }]);
@@ -2536,9 +3037,27 @@ export function updateSelected(patch) {
     const items = selectedItems();
     if (!items.length) return false;
     if (patch.dim && DIMS.includes(patch.dim)) for (const s of items) if (isRectKind(s.kind)) s.item.dim = patch.dim;
+    if ('phaseExit' in patch) for (const s of items) if (s.kind === 'cards') { if (PHASE_EXITS.includes(patch.phaseExit)) s.item.phaseExit = patch.phaseExit; else delete s.item.phaseExit; }
     for (const flag of ['noWallJump', 'noGrapple']) { // card switches: stored only when on
         if (typeof patch[flag] !== 'boolean') continue;
         for (const s of items) if (s.kind === 'cards') { if (patch[flag]) s.item[flag] = true; else delete s.item[flag]; }
+    }
+    const flagsSel = items.filter((s) => s.kind === 'flags');
+    if ('flagType' in patch && ['order', 'any', 'trigger'].includes(patch.flagType)) {
+        EDIT.flagType = patch.flagType;
+        for (const { item } of flagsSel) {
+            delete item.type; delete item.key;
+            if (patch.flagType !== 'order') item.type = patch.flagType;
+            if (patch.flagType === 'trigger') item.key = EDIT.flagKey;
+        }
+    }
+    if ('flagKey' in patch) {
+        EDIT.flagKey = cleanKey(Math.round(Number(patch.flagKey))) || 1;
+        for (const { item } of flagsSel) if (item.type === 'trigger') item.key = EDIT.flagKey;
+    }
+    if ('key' in patch) { // objects: appear when a trigger flag with this key is touched (0 = always there)
+        const key = cleanKey(Math.round(Number(patch.key)));
+        for (const s of items) if (isRectKind(s.kind)) { if (key) s.item.key = key; else delete s.item.key; }
     }
     const boostsSel = items.filter((s) => s.kind === 'boosts');
     if ('dir' in patch && BOOST_DIRS.includes(Number(patch.dir))) {
@@ -2614,12 +3133,46 @@ function drawBoost(b, faded) {
         ctx.restore();
     }
 }
+/** A phase blocker: a grey hatched zone. Not solid; you are never pushed out of a card into it. */
+function drawBlocker(b, faded) {
+    ctx.save();
+    ctx.globalAlpha = faded ? 0.25 : 1;
+    ctx.beginPath();
+    ctx.rect(b.x, b.y, b.w, b.h);
+    ctx.fillStyle = 'rgba(100, 116, 139, 0.10)';
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+    ctx.lineWidth = 1.5;
+    for (let x = b.x - b.h; x < b.x + b.w; x += 10) { ctx.beginPath(); ctx.moveTo(x, b.y + b.h); ctx.lineTo(x + b.h, b.y); ctx.stroke(); }
+    ctx.restore();
+    ctx.strokeStyle = '#64748b';
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.restore();
+}
+/** The small blue key number on an object that a trigger flag makes appear. */
+function keyBadge(x, y, key) {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#3b82f6';
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = '800 9px Lato, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(String(key), x, y + 3);
+    ctx.restore();
+}
 /** Draw the level (under the runners). */
 export function drawLevel() {
     const L = LEVEL.data;
     const useDim = PF.dimensions && !EDIT.on;
     const cur = PF.dim ? 'b' : 'a';
-    const faded = (o) => useDim && o.dim !== 'both' && o.dim !== cur;
+    // Ghosted: in the other dimension, or waiting for its trigger flag
+    const faded = (o) => (useDim && o.dim !== 'both' && o.dim !== cur) || (!EDIT.on && !!o.key && !PF.triggered.has(o.key));
     ctx.save();
     ctx.fillStyle = '#f1f5f9';
     ctx.fillRect(0, 0, LEVEL_W, LEVEL_H);
@@ -2666,6 +3219,16 @@ export function drawLevel() {
             ctx.fillStyle = c.noWallJump ? '#fca5a5' : c.noGrapple ? '#c4b5fd' : DIM_COLOR[c.dim];
             ctx.fillRect(c.x + 1, c.y + 1, c.w - 2, stripH);
         }
+        if (c.phaseExit) { // phase exit: an arrow the way you come out
+            ctx.save();
+            ctx.globalAlpha *= 0.55;
+            ctx.fillStyle = '#4f46e5';
+            ctx.font = `900 ${Math.max(12, Math.min(34, Math.min(c.w, c.h) * 0.5))}px Lato, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText({ left: '←', right: '→', up: '↑', down: '↓' }[c.phaseExit], c.x + c.w / 2, c.y + c.h / 2 + (c.h > 60 ? 8 : 0));
+            ctx.restore();
+        }
         if (special && c.h >= 30) {
             const label = c.noWallJump && c.noGrapple ? (c.w >= 200 ? 'NO WALL JUMP · NO GRAPPLE' : c.w >= 70 ? 'NO WJ · NO HOOK' : '') : c.noWallJump ? (c.w >= 90 ? 'NO WALL JUMP' : '') : (c.w >= 80 ? 'NO GRAPPLE' : '');
             if (label) {
@@ -2699,10 +3262,15 @@ export function drawLevel() {
         ctx.stroke();
     }
     for (const b of L.boosts) drawBoost(b, faded(b));
+    for (const b of L.blockers) drawBlocker(b, faded(b));
     ctx.globalAlpha = 1;
-
-    if (EDIT.on) { // coins (only shown in the editor: no Platformer game uses them at the moment)
+    // Key badges: objects that appear when a trigger flag is touched (while editing, and while still hidden)
+    for (const kind of ['cards', 'ledges', 'springs', 'boosts', 'blockers']) {
+        for (const o of L[kind]) if (o.key && (EDIT.on || !PF.triggered.has(o.key))) keyBadge(o.x + 8, o.y + 8, o.key);
+    }
+    { // coins: grabbing one refills your dashes; it comes back after a moment
         L.pickups.forEach((p, i) => {
+            if (!EDIT.on && PF.coinsTaken.has(i)) return;
             ctx.fillStyle = '#facc15';
             ctx.strokeStyle = '#a16207';
             ctx.lineWidth = 1.5;
@@ -2713,27 +3281,40 @@ export function drawLevel() {
         });
     }
 
-    L.flags.forEach((f, i) => { // flags (the race checkpoints, in order)
+    const order = orderFlags(L);
+    const pulse = 0.7 + Math.sin(performance.now() * 0.008) * 0.3;
+    L.flags.forEach((f) => { // checkpoints (in order), finish flags (any one), trigger flags (blue, with their key)
         const R = PF.race;
         const racing = PF.game === 'race' && !EDIT.on;
-        const state = !racing ? 'idle' : i < R.next ? 'done' : i === R.next ? 'next' : 'later';
+        const i = order.indexOf(f);
+        let color, label = '';
+        if (f.type === 'trigger') {
+            color = racing && PF.triggered.has(f.key) ? '#4ade80' : '#3b82f6';
+            label = String(f.key);
+        } else if (f.type === 'any') {
+            color = !racing ? '#a855f7' : R.next >= order.length ? `rgba(168, 85, 247, ${pulse})` : '#d8b4fe';
+            label = '★';
+        } else {
+            const state = !racing ? 'idle' : i < R.next ? 'done' : i === R.next ? 'next' : 'later';
+            color = state === 'done' ? '#4ade80' : state === 'next' ? `rgba(250, 204, 21, ${pulse})` : state === 'later' ? '#94a3b8' : '#ef4444';
+            if (order.length > 1) label = String(i + 1);
+        }
         ctx.strokeStyle = '#475569';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(f.x, f.y);
         ctx.lineTo(f.x, f.y - 34);
         ctx.stroke();
-        ctx.fillStyle = state === 'done' ? '#4ade80' : state === 'next' ? `rgba(250, 204, 21, ${0.7 + Math.sin(performance.now() * 0.008) * 0.3})` : state === 'later' ? '#94a3b8' : '#ef4444';
+        ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.moveTo(f.x, f.y - 34);
-        ctx.lineTo(f.x + 20, f.y - 27);
-        ctx.lineTo(f.x, f.y - 20);
+        if (f.type === 'trigger') ctx.rect(f.x, f.y - 34, 18, 13); // a square banner
+        else { ctx.moveTo(f.x, f.y - 34); ctx.lineTo(f.x + 20, f.y - 27); ctx.lineTo(f.x, f.y - 20); }
         ctx.fill();
-        if (L.flags.length > 1) {
+        if (label) {
             ctx.font = '800 9px Lato, sans-serif';
-            ctx.fillStyle = '#0f172a';
+            ctx.fillStyle = f.type === 'trigger' ? '#ffffff' : '#0f172a';
             ctx.textAlign = 'center';
-            ctx.fillText(i + 1, f.x + 6, f.y - 23);
+            ctx.fillText(label, f.x + (f.type === 'trigger' ? 9 : 6), f.y - 24);
         }
     });
 
@@ -2801,26 +3382,64 @@ export function drawEditor() {
 // (PF.grappleMode, PF.dashMode) are still in the code but are not offered in the menus.
 
 export const COUNTDOWN = 2; // seconds of 2, 1, GO before a level starts
+/** Key names the app fills in for the on-screen tips (the keys can be changed in the Keys menu). */
+export const HINT = { flip: 'Enter' };
 
 /** True while the 2, 1, GO countdown is running: you cannot move yet and the clock has not started. */
 export const inCountdown = () => isPlatformer() && PF.countdown > 0 && !EDIT.on;
 
-/** Does this map have anything that only exists in one dimension? Tab only does something if it does. */
-export const levelHasDims = (L = LEVEL.data) => [...L.cards, ...L.ledges, ...L.springs, ...L.boosts].some((o) => o.dim !== 'both');
+/** Does this map have anything that only exists in one dimension? Flipping only does something if it does. */
+export const levelHasDims = (L = LEVEL.data) => [...L.cards, ...L.ledges, ...L.springs, ...L.boosts, ...L.blockers].some((o) => o.dim !== 'both');
 
+/** Grind switch: loop the level you are on instead of moving on after finishing it (remembered by the browser). */
+export function setGrind(on) {
+    PF.grind = !!on;
+    try { localStorage.setItem('scb-grind', on ? '1' : ''); } catch (e) { /* storage blocked */ }
+}
 /** Start the level over. The app calls this on respawn and whenever a map starts. */
 export function labRestart() {
     PF.countdown = isPlatformer() ? COUNTDOWN : 0;
     const R = PF.race;
     Object.assign(R, { next: 0, t: 0, done: false, doneAt: 0, rec: [], recT: 0 });
     local.dashCharges = 1;
-    if (PF.dim !== 0) { // every attempt starts in dimension A
-        PF.dim = 0;
-        if (isPlatformer()) scanWorld();
+    refillDashes(local);
+    PF.dim = 0; // every attempt starts in dimension A, with no trigger flags hit and every coin back
+    PF.triggered.clear();
+    PF.coinsTaken.clear();
+    if (isPlatformer()) scanWorld();
+}
+/** Checkpoints (no type, in order) and finish flags ("any": reach one of them, after the checkpoints). */
+const orderFlags = (L = LEVEL.data) => L.flags.filter((f) => !f.type);
+const finishFlags = (L = LEVEL.data) => L.flags.filter((f) => f.type === 'any');
+const flagBox = (f) => ({ x: f.x - 14, y: f.y - 44, w: 30, h: 44 });
+export const COIN_RESPAWN = 2.5; // seconds before a grabbed coin comes back
+/** Flags and coins you touch: any flag refills your dashes, a trigger flag makes its objects appear, and a coin
+ *  refills your dashes (only taken when you are missing some). */
+function touchItems(dt) {
+    const r = local;
+    for (const [id, t] of PF.coinsTaken) { if (t <= dt) PF.coinsTaken.delete(id); else PF.coinsTaken.set(id, t - dt); }
+    if (r.airDashes < DASH_LIMIT) {
+        for (const p of PF.pickups) {
+            if (PF.coinsTaken.has(p.id) || !touching(r, { x: p.x - 7, y: p.y - 7, w: 14, h: 14 })) continue;
+            PF.coinsTaken.set(p.id, COIN_RESPAWN);
+            refillDashes(r);
+            spawnParticles(p.x, p.y, '#facc15', 10);
+            break;
+        }
+    }
+    for (const f of LEVEL.data.flags) {
+        if (!touching(r, flagBox(f))) continue;
+        refillDashes(r);
+        if (f.type === 'trigger' && !PF.triggered.has(f.key)) {
+            PF.triggered.add(f.key);
+            scanWorld();
+            popText(f.x, f.y - 46, 'Unlocked!', '#60a5fa', 0.9);
+            spawnParticles(f.x, f.y - 24, '#60a5fa', 14);
+        }
     }
 }
 
-/** Tab key: flip to the other dimension. */
+/** Flip key: flip to the other dimension. */
 export function flipDimension() {
     if (!pfOn() || !PF.dimensions || !levelHasDims() || inCountdown()) return; // nothing to flip on a map without dimensions
     PF.dim ^= 1;
@@ -2832,55 +3451,91 @@ export function flipDimension() {
 // --- Race: run through the level's flags in order, race your ghost ------------
 function raceUpdate(dt) {
     const R = PF.race;
-    R.flags = LEVEL.data.flags;
+    const order = orderFlags();
+    const anys = finishFlags();
+    R.flags = order;
     if (R.done) {
         if ((R.doneAt -= dt) <= 0) {
-            if (PF.nextMap && MAPS.index >= 0 && MAPS.list.length > 1) bridge.toast(`Next map: ${nextMap(1)}`); // starts it too
+            if (PF.nextMap && !PF.grind && MAPS.index >= 0 && MAPS.list.length > 1) bridge.toast(`Next map: ${nextMap(1)}`); // starts it too
             else bridge.respawn(); // respawn calls labRestart
         }
         return;
     }
+    const sample = () => [+local.x.toFixed(1), +local.y.toFixed(1), local.facing];
+    if (!R.rec.length) R.rec.push(sample()); // where the run starts (sample i is at i x 0.1 s)
     R.t += dt;
     if ((R.recT += dt) >= 0.1) { R.recT -= 0.1; R.rec.push([+local.x.toFixed(1), +local.y.toFixed(1), local.facing]); }
 
-    const f = R.flags[R.next];
-    if (!f || !touching(local, { x: f.x - 14, y: f.y - 44, w: 30, h: 44 })) return;
-    popText(f.x, f.y - 46, R.flags.length > 1 ? `${R.next + 1}/${R.flags.length}  ${R.t.toFixed(1)}s` : `${R.t.toFixed(2)}s`, '#4ade80', 0.9);
-    spawnParticles(f.x, f.y - 24, '#4ade80', 12);
-    if (++R.next < R.flags.length) return;
+    if (R.next < order.length) { // the next checkpoint, in order
+        const f = order[R.next];
+        if (!touching(local, flagBox(f))) return;
+        R.next++;
+        const finished = R.next === order.length && !anys.length; // the last checkpoint finishes, unless there are finish flags
+        popText(f.x, f.y - 46, finished && order.length === 1 ? `${R.t.toFixed(2)}s` : `${R.next}/${order.length}  ${R.t.toFixed(1)}s`, '#4ade80', 0.9);
+        spawnParticles(f.x, f.y - 24, '#4ade80', 12);
+        if (!finished) return;
+    } else { // every checkpoint done: any one finish flag wins
+        const f = anys.find((a) => touching(local, flagBox(a)));
+        if (!f) return;
+        popText(f.x, f.y - 46, `${R.t.toFixed(2)}s`, '#c084fc', 0.9);
+        spawnParticles(f.x, f.y - 24, '#c084fc', 14);
+    }
     R.done = true;
     R.doneAt = 3;
+    if (R.rec.length < 3000) R.rec.push([+local.x.toFixed(1), +local.y.toFixed(1), local.facing]); // where it ended
+    R.lastRun = { time: R.t, frames: R.rec.slice(0, 3000) }; // for scb.run('last')
+    const before = medalInfo()?.medal || null;
     const isBest = R.best === null || R.t < R.best;
     if (isBest) { // keep it: the best time and the ghost of this run are saved in the browser
         R.best = R.t;
         R.ghost = R.rec.slice(0, 3000);
-        RECORDS[mapKey()] = { best: R.best, ghost: R.ghost, at: Date.now() };
+        R.ghostStart = true;
+        RECORDS[mapKey()] = { best: R.best, ghost: R.ghost, at: Date.now(), s: 1 };
         saveRecords();
+        bridge.recordChanged(mapKey(), RECORDS[mapKey()]); // an account stores it too
+        checkProgressUnlocks();
         bridge.mapChanged();
     }
+    const after = medalInfo();
+    const gained = after?.medal && after.medal !== before ? (after.beatDev ? '   ★ You beat the dev time!' : `   ${after.medal.icon} ${after.medal.label} medal!`) : '';
+    const saved = maybeSaveDevGhost(R.t, R.rec);
     const c = MAPS.index >= 0 ? campaign() : null;
-    bridge.toast(`Finish! ${fmtTime(R.t)}${isBest ? ', a new best!' : ` (best ${fmtTime(R.best)})`}${c ? `   Campaign ${c.done}/${c.total}${c.sum !== null ? `: ${fmtTime(c.sum)} total` : ''}` : ''}`);
+    bridge.toast(`Finish! ${fmtTime(R.t)}${isBest ? ', a new best!' : ` (best ${fmtTime(R.best)})`}${gained}${saved}${c ? `   Campaign ${c.done}/${c.total}${c.sum !== null ? `: ${fmtTime(c.sum)} total` : ''}` : ''}`);
 }
 
 function raceDraw() {
     const R = PF.race;
-    // Ghost of your best run (the flags themselves are drawn with the level)
+    // Ghosts: the Dev ghost (gold, once you have Gold) and your best run. Both stand at the start during the countdown.
+    const mi = medalInfo();
+    const dg = devGhostOf();
+    if (dg && mi?.seeDev && !R.done) {
+        if (!R.devRunner) R.devRunner = makeRunner('dev-ghost', { ghost: true, skin: 'devil', bodyColor: '#eab308', scarfColor: '#fde047', hatColor: '#a16207' });
+        Object.assign(R.devRunner, ghostPos(withStart(dg.frames, dg.start), R.t));
+        drawRunner(R.devRunner, 'Dev');
+    }
     if (R.ghost.length && !R.done) {
         if (!R.ghostRunner) R.ghostRunner = makeRunner('ghost', { ghost: true, bodyColor: '#94a3b8', scarfColor: '#cbd5e1', hatColor: '#64748b' });
-        const k = R.t / 0.1;
-        const a = R.ghost[Math.min(R.ghost.length - 1, Math.floor(k))];
-        const b = R.ghost[Math.min(R.ghost.length - 1, Math.floor(k) + 1)];
-        const f = k - Math.floor(k);
-        Object.assign(R.ghostRunner, { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, facing: a[2] });
+        Object.assign(R.ghostRunner, ghostPos(withStart(R.ghost, R.ghostStart), R.t));
         drawRunner(R.ghostRunner, 'Best');
     }
-    if (!R.flags.length) { hudPill(DEV ? 'This level has no flag. Add one in the level editor.' : 'This level has no flag.', 0, '#fde68a'); return; }
-    const flags = R.flags.length > 1 ? `   ${R.next}/${R.flags.length} flags` : '';
-    hudPill(R.done ? `Finished in ${fmtTime(R.t)}   best ${fmtTime(R.best)}` : `${fmtTime(R.t)}${flags}${R.best !== null ? `   best ${fmtTime(R.best)}` : ''}`, 0, '#bbf7d0');
+    const order = orderFlags();
+    const anys = finishFlags();
+    if (!order.length && !anys.length) { hudPill(DEV ? 'This level has no flag. Add one in the level editor.' : 'This level has no flag.', 0, '#fde68a'); return; }
+    let flags = order.length > 1 || (order.length && anys.length) ? `   ${Math.min(R.next, order.length)}/${order.length} flags` : '';
+    if (anys.length && R.next >= order.length) flags += anys.length > 1 ? '   reach any ★ flag' : '   reach the ★ flag';
+    // Medals: what you have, then the next one to aim for (the dev time only once you have Gold)
+    let medals = '';
+    if (mi) {
+        if (mi.medal) medals += `   ${mi.medal.icon}${mi.beatDev ? ' Dev beaten' : ''}`;
+        if (mi.next && (mi.next.id !== 'dev' || mi.seeDev)) medals += `   next ${mi.next.icon} ${fmtTime(mi.next.time)}`;
+        if (DEV && !mi.next) medals += `   dev ${fmtTime(mi.dev)}`;
+    } else if (DEV) medals = '   no dev ghost yet';
+    hudPill(R.done ? `Finished in ${fmtTime(R.t)}${R.best !== null ? `   best ${fmtTime(R.best)}` : ''}${medals}` : `${fmtTime(R.t)}${flags}${R.best !== null ? `   best ${fmtTime(R.best)}` : ''}${medals}`, 0, '#bbf7d0');
 }
 
 /** Runs every frame in Platformer mode, before drawing. */
 export function platformerUpdate(dt) {
+    local.devGlow = pfOn() && !!medalInfo()?.beatDev; // beat the dev time on this map: a faint yellow glow
     if (!pfOn() || EDIT.on) return;
     if (PF.countdown > 0) { // 2, 1, GO: no clock and no moving until it ends
         PF.countdown -= dt;
@@ -2892,6 +3547,7 @@ export function platformerUpdate(dt) {
         return;
     }
     if (PF.grappleMode === 'aimed') updateAim();
+    if (!PF.race.done) touchItems(dt);
     if (PF.game === 'race') raceUpdate(dt);
 }
 
@@ -2914,7 +3570,7 @@ function drawCountdown() {
 /** Runs every frame in Platformer mode, after the runners are drawn. */
 export function platformerDraw() {
     if (!pfOn()) return;
-    PF.race.flags = LEVEL.data.flags;
+    PF.race.flags = orderFlags();
     if (PF.dimensions && PF.dim && levelHasDims()) {
         ctx.fillStyle = 'rgba(99, 102, 241, 0.08)';
         ctx.fillRect(0, 0, view.w, view.h);
@@ -2949,6 +3605,20 @@ export function platformerDraw() {
         ctx.restore();
     }
 
+    // Dashes left (after leaving the ground): pips above your head once you have used one
+    if (PF.dashMode !== 'charges' && local.airDashes < DASH_LIMIT) {
+        ctx.save();
+        for (let i = 0; i < DASH_LIMIT; i++) {
+            ctx.fillStyle = i < local.airDashes ? '#ffffff' : 'rgba(148, 163, 184, 0.35)';
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(local.x + local.w / 2 + (i - (DASH_LIMIT - 1) / 2) * 7, local.y - 8, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
     // Dash charge pip above your head
     if (PF.dashMode === 'charges') {
         ctx.fillStyle = local.dashCharges > 0 ? '#ffffff' : 'rgba(148, 163, 184, 0.35)';
@@ -2961,7 +3631,7 @@ export function platformerDraw() {
     }
 
     const tips = [];
-    if (PF.dimensions && levelHasDims()) tips.push(`Dimension ${PF.dim ? 'B' : 'A'} (Tab flips)`);
+    if (PF.dimensions && levelHasDims()) tips.push(`Dimension ${PF.dim ? 'B' : 'A'} (${HINT.flip} flips)`);
     if (PF.grappleMode === 'aimed') tips.push('E hooks the ringed point, R picks the next');
     if (tips.length) hudPill(tips.join('   ·   '), PF.game === 'sandbox' ? 0 : 1, '#c4b5fd');
 }

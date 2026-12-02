@@ -14,8 +14,13 @@ Share a room by adding it to the link: `https://YOUR-SITE/?room=MYROOM`
 
 The bar shows your name, whether you are IT, your tag count, the connection dot and how many players are in the room.
 
-- **⋯** opens the controls: room code, server type, Lobby, Chat, Style, Respawn and the bot options.
+- **⋯** opens the menu. At the top it shows which server you are in, and the **Lobby** button. Below that:
+  - this server's own buttons: **Levels** and **Grind** in the Platformer, or the practice bot options in Tag, its variants and Overdue;
+  - **Restart** (**Respawn** outside the Platformer), **Style** (name, color and skins), **Keys** (change the controls) and **Chat**. A small dot on **Style** shows when you have earned a new skin.
+- **Lobby** lists every server with who is in it, and has **Add a server**: pick a type, type a name and click **Add**. There is no room box or server-type dropdown any more; to change type, join a server of that type from the list.
 - **Levels** (Platformer only) lists the levels with your best times and the campaign total.
+- **Chat** is for Tag, its variants and Overdue. The Platformer has no chat.
+- With accounts set up (see "Accounts"), the menu also shows **Sign in with Google**.
 - **–** hides the whole menu. Click the **▴ Menu** tab, or press `H`, to bring it back.
 - **×** leaves the game.
 
@@ -28,7 +33,7 @@ The bar shows your name, whether you are IT, your tag count, the connection dot 
 | **Overdue** | A team game on the same page: a red floor rises, grab dots to push it down (see below). Nobody is IT. |
 | **Platformer** | Run through 5 levels to the flag and beat your best time (see below). |
 
-The same room name in two different server types is two different servers. Use **Lobby** to see who is playing where.
+The same name in two different server types is two different servers. Use **Lobby** to see who is playing where and to add a server.
 
 ### Practice bots
 
@@ -44,18 +49,21 @@ The same room name in two different server types is two different servers. Use *
 | Move | `A` `D` or arrow keys |
 | Jump (double jump, wall jump) | `W`, `Up` or `Space` |
 | Dive in mid-air / drop through a ledge | `S` or `Down` |
-| Grapple hook (locks onto the nearest card) | `E`, `Q`, `/` or `Enter` |
+| Grapple hook (locks onto the nearest card) | `E`, `Q` or `/` |
 | Grapple straight up | `F` or `.` |
-| Dash | `Shift`, `C`, `M`, or double-tap left or right (0.25s cooldown in Tag, 0.1s in the Platformer) |
+| Dash (hold a direction to dash that way) | `Shift`, `C` or `M` (0.25s cooldown in Tag, 0.1s in the Platformer) |
+| Restart (the level in the Platformer, your position elsewhere) | `R` |
 | Hide / show the menu | `H` |
 | Platformer: slide | Hold `S` while running on the ground |
 | Platformer: slide again (stacking) | `S` once more, between 0.25s and 0.8s into a slide |
 | Platformer: slide climb | Slide into a wall |
 | Platformer: rope slingshot | Dash while hooked |
-| Platformer: flip dimension | `Tab` |
+| Platformer: flip dimension | `Enter` |
 | Platformer: next / previous level | `]` / `[` |
 | Platformer: reset this level's best time | `G` twice within 3 seconds |
 | Game on / off | `` ` `` |
+
+Every control above except `H`, `[` `]`, `G` and the backtick can be changed in the **Keys** menu: click a key to remove it, or **+** to add another (up to 4 per control, each control needs at least one). Giving a key that is already used to another control moves it there. Your keys are saved in this browser. The hint line in the menu shows your current keys.
 
 While hooked, left and right pump the swing, `W` reels the rope in, `S` lets it out, and jumping releases it.
 
@@ -74,6 +82,7 @@ It adds a **Developer** box to the menu (`⋯`) with:
 - **Hitboxes**, **Stats**, **Fly**, **Infinite jumps** and **Click to teleport**.
 - **Bots**: add or remove practice bots (0 to 8).
 - **Slow motion**: run the game slower, handy for checking a jump or a slide.
+- **Auto-save my ghost when I beat the dev time**: see "Dev ghosts and medals" below.
 
 It also adds an **Editor** button next to **Levels** in the Platformer, for the level editor. Every server type works without it. Developer mode is not secret: anyone who adds `?dev=1` gets it.
 
@@ -83,7 +92,7 @@ The Platformer does not use the page. It plays on its own level, drawn on the sc
 
 - **Every level start and every respawn counts down 2, 1, GO.** You can't move and the clock doesn't run until GO.
 - Every attempt and every level starts in dimension A.
-- Movement: double jump, wall jump, grapple, 8-way dash (hold a direction when you dash, 0.1s cooldown), slide and slide stacking, slide climb, rope slingshot, spring pads, speed boosts, and `Tab` to flip dimensions on levels that have them.
+- Movement: double jump, wall jump, grapple, 8-way dash (hold a direction when you dash, 0.1s cooldown, **3 dashes after leaving the ground**), slide and slide stacking, slide climb, rope slingshot, spring pads, speed boosts, and `Enter` to flip dimensions on levels that have them.
 
 ### Movement details
 
@@ -91,27 +100,55 @@ The Platformer does not use the page. It plays on its own level, drawn on the sc
 |---|---|
 | **8-way dash** | Hold a direction (including up or down) when you dash. Dashing cancels a swing. |
 | **Spring pads** | Landing on a spring bounces you. |
-| **Slide** | Hold `S` while running on the floor or a card. You can slide under low gaps. |
+| **Slide** | Hold `S` while running on the floor or a card. Sliding makes you 7 tall instead of 18, so you can slide under low gaps (anything at least 7 tall). |
+| **3 dashes** | After you leave the ground you have 3 dashes; pips above your head show what is left once you use one. They all come back when you stand on the floor, a ledge or a card, touch the side of a card, bounce on a spring, touch any flag, or grab a coin. No-wall-jump cards never refill them, and neither do the level's edges, boosts or the grapple. The rope slingshot uses a dash too. The 0.1s cooldown still applies. |
 | **Slide stacking** | A slide lasts 0.8s. After 0.25s, press `S` again before it ends and you slide again with more speed (each chained slide keeps 1.25x your speed and adds 130, and every stack raises the speed limit). It stacks up to 6 times, to at most 3.4x the run speed. On the Penguin level, stacking with perfect timing crosses in about 2.05s. If you jump out of a stacked slide you keep the speed, and it fades gradually. |
 | **Slide climb** | Slide into a wall and you run up it. The faster your slide, the faster and higher you climb: about 155 high from a plain slide, 345 at 700 speed and 665 at 1000 (a full stack). Each fresh press of `S` while climbing adds a little climb speed (+20, up to 950); holding it does nothing more, and it never fast-falls you off. Run out of wall and you hop over the top, keeping your upward speed. Every wall works, including no-wall-jump cards and the level's edges. Jump to wall-jump off (on a no-wall-jump card you let go with a normal jump instead), hold away from the wall to let go, or dash or grapple out of it. |
 | **Rope slingshot** | Dash while hooked to snap the rope. You fly on the way you were swinging with 1.2x your swing speed, plus 150, plus a bonus for a long rope (up to 200), plus a little lift. It caps at 1600. Release just past the bottom of a swing for distance, or near the top for height; on the way down it throws you at the ground. Hanging still, it flings you forward and up. It uses the dash cooldown. Only in the Platformer: in Tag a dash still cancels the rope. |
-| **Dimensions** | `Tab` flips which half of the level is solid. Things in the other dimension are ghosted. |
-| **No-wall-jump cards** | Cards with a red border and a red tint. You can't wall slide or wall jump on them, but they are still solid. |
+| **Dimensions** | `Enter` flips which half of the level is solid. Things in the other dimension are ghosted. |
+| **Phase exits** | A card can have a phase exit (Left, Right, Up or Down, shown as an arrow on it). Phasing into it by flipping dimension, or it appearing on you, always pushes you out of that side, even straight through the whole card: Up puts you on top, Down underneath. If there is no room on that side (for example Down on a card standing on the floor), the normal push happens. Cards without one work as before. |
+| **Phase blockers** | Grey hatched zones. They are not solid. When you phase into a card by flipping dimension (or a card appears on you), you normally get pushed out onto its top if your feet are near it, otherwise out of the side nearer your middle. If that would put you in a blocker, you go out the nearest side that is free instead. Use them to choose which way the "teleport" goes. |
+| **Flag types** | Yellow/red flags are checkpoints, taken in order. Purple ★ flags are finish flags: once every checkpoint is done (or if there are none), touching any one of them wins. Blue square flags are trigger flags with a key number: touching one makes every object with that key appear (those objects are ghosted, with a blue key badge, until then). They reset when the level restarts. |
+| **No-wall-jump cards** | Cards with a red border and a red tint. You can't wall slide or wall jump on them, and they don't refill your dashes, but they are still solid. |
 | **Speed boosts** | Orange zones with moving arrows. You pass through them. Each boost has a speed. When you enter one, and every 0.1 seconds while you stay in it, your speed in its direction is raised to the boost's speed if it is lower. If you are already faster that way, nothing happens. Speed across it is kept, so a long up boost works like a lift. It works while grappling: you stay hooked and the push goes into your swing. After you leave, the extra speed fades out like after a stacked slide. |
-| **Grappling the edges** | The top edge of the level and the side edge you face can be hooked, like a card. A side edge is hooked about 150 above you, so you swing. The hook still prefers what it hits in front of you, and a card along the edge covers it (a no-grapple card there blocks the edge too). |
+| **Grappling the edges** | The top edge of the level can be hooked, like a card. The side walls can't. The hook still prefers what it hits in front of you, and a card along the top edge covers it (a no-grapple card there blocks it). |
 | **No-grapple cards** | Cards with a purple border and a purple tint. The hook ignores them and goes for something else (another card, a ledge or the top of the screen). They are still solid. A card that is both has a red border with a half red, half purple top. |
 
 ### Best times and the campaign
 
-- Your best time on each level is saved in the browser, with a ghost of that run that races you next time. A slower run doesn't replace it.
+- Your best time on each level is saved in the browser, with a ghost of that run that races you next time. A slower run doesn't replace it. Ghosts start where you stood when GO showed, then move (older ghosts, recorded before this, are given that start point too).
 - **Levels** in the menu shows every level with its best time. Click **Play** to go to one, or **↺** to forget that level's time (it asks first). Pressing `G` twice within 3 seconds does the same for the level you are on.
 - **Campaign total** is the sum of your best times on all 5 levels. It shows once every level has a time; until then the Levels screen says how many you have finished.
 - Times are saved per layout. If a level's file changes (a card moved, a flag added), it counts as a new level with no time. Changing it back brings the old time back. Renaming it or changing its texts does not reset it.
 - Times are per browser. Clearing the site's data deletes them.
 
+### Dev ghosts and medals
+
+The `dev-ghosts` folder holds the developer's best run on each level, one file per level, listed in `dev-ghosts/1-index.json`. A file only counts for the exact layout it was recorded on, so after you change a map its old dev ghost is ignored.
+
+- **Medals**: a level with a dev ghost has medal times based on the dev time: 🥉 Bronze (1.7x), 🥈 Silver (1.35x), 🥇 Gold (1.15x), and ★ Dev for beating it. The HUD and the Levels list show the medal you have and the next one to aim for.
+- **The Dev ghost and the dev time stay hidden until you beat the Gold time.** Then a gold Dev ghost races you alongside your own Best ghost, until you beat the dev time; after that only your own ghost shows. This way the dev's times never put new players off.
+- **Beating the dev time** gives you a faint yellow glow on that level (other players on the same level see it too). It lasts as long as your best is faster than the dev time.
+- **Updating your dev times** (developer mode): tick **Auto-save my ghost when I beat the dev time** in the Developer box. When you beat a dev time (or finish a level that has no dev ghost yet), the run downloads as `ghost-<level name>.json` and is used straight away. Put the file in `dev-ghosts`, replacing the old one. For a level that had no dev ghost, also add the file name to `dev-ghosts/1-index.json`. Regular players never download anything.
+- In developer mode you always see the Dev ghost and the dev time.
+- **Medal times by hand**: a ghost file can have `"gold"`, `"silver"` and/or `"bronze"` (seconds). Those replace the automatic times (1.15x, 1.35x, 1.7x the dev time). When Gold is set by hand, the automatic Silver and Bronze are worked out from the Gold time instead (Gold x 1.35/1.15 and x 1.7/1.15), so they stay slower. All medal times are rounded **up** to the tenth of a second (1.42 s becomes 1.5 s); the dev time is not rounded. A new dev time from auto-save keeps the hand-set times.
+- The `gold-times` folder holds the runs the Gold times were taken from (not used by the game, safe to leave out of the upload).
+- **Console commands** (developer mode, press F12 and type in the Console, on the level you want):
+
+| Command | What it does |
+|---|---|
+| `scb.run()` | Downloads your best run on this level as `run-<level>-<time>.json`, whatever its time (same format as a dev ghost file) |
+| `scb.run('last')` | The same for the last run you finished |
+| `scb.medals()` | Shows this level's dev time and medal times, and which ones are set by hand (and warns if they are out of order) |
+| `scb.setMedal('gold')` | Makes your best time here the Gold time, and downloads the updated `ghost-<level>.json` (put it in `dev-ghosts`, replacing the old one) |
+| `scb.setMedal('gold', 1.4)` | Sets Gold to 1.4 s. Works for `'silver'` and `'bronze'` too |
+| `scb.setMedal('gold', null)` | Back to the automatic Gold time |
+
+
+
 ### Maps
 
-The maps live in the `maps` folder, and `maps/index.json` lists them **in play order**:
+The maps live in the `maps` folder, and `maps/1-index.json` lists them **in play order**:
 
 | # | Map | What it is |
 |---|---|---|
@@ -122,8 +159,8 @@ The maps live in the `maps` folder, and `maps/index.json` lists them **in play o
 | 5 | Penguin | One long card: a slide-stacking speed course |
 
 - Pick a level from **Levels**, or press `]` for the next one and `[` for the previous one (also during the countdown). After the last level it wraps to the first.
-- **Finishing a level moves you on to the next one** after 3 seconds. On your own map it starts that map again.
-- **To add a map:** save it from the level editor, put the file in `maps`, and add its file name to `maps/index.json`. To change the order, reorder that list.
+- **Finishing a level moves you on to the next one** after 3 seconds. On your own map it starts that map again. Tick **Grind** (next to **Levels** in the menu) to loop the level you are on instead, to keep going for a faster time. It is remembered by the browser.
+- **To add a map:** save it from the level editor, put the file in `maps`, and add its file name to `maps/1-index.json`. To change the order, reorder that list.
 - Editing a built-in map makes it **your own map**. It is remembered by the browser and stays in the Levels list as "Your map". Its best time is saved too, but it isn't part of the campaign. The files in `maps` are never changed by the game.
 - The maps are loaded when the page opens, so they need the site to be served (GitHub Pages, or `python -m http.server`). If they can't be loaded you still get the first map, built into `engine.js`.
 
@@ -136,11 +173,14 @@ Only in developer mode. Start the Platformer, open `⋯` and click **Editor** (n
 | **Select** | Click to pick something and drag it. Drag the blue corner to resize it. Drag on empty space to select a group. |
 | **Card** | Drag out a solid box, or just click for a default one. |
 | **No-WJ** | A card you can't wall jump off. Any selected cards can be switched with the **No wall jump** and **No grapple** boxes, and a card can have both. |
+| *(cards)* | **Phase exit**: pick Left, Right, Up or Down for the selected cards (see the Platformer movement table), or Nearest side for the normal push. |
 | **Ledge** | A thin one-way platform. Drag sideways to set its width. |
 | **Spring** | A bouncy pad. |
 | **Boost** | Drag out a speed boost zone (or click for a 60 x 60 one). Pick its **direction** (8 ways) and **speed** (100 to 2000; running is about 295) in the boxes below. With nothing selected, the boxes set what the next boost gets. |
-| **Flag** | A checkpoint. Flags are numbered in the order you place them, and the last one finishes the race. |
-| **Coin** | A pickup. No Platformer game uses it at the moment, so coins only show in the editor. |
+| **Flag** | Place a flag. Its **type** box sets what it is: **Checkpoint** (in order; the last one finishes, unless there are finish flags), **Finish** (any one wins, after the checkpoints) or **Trigger** (with a **key**, 1 to 99). With nothing selected, the boxes set what the next flag gets. |
+| **Coin** | A coin. Grabbing it refills your 3 dashes, and it comes back 2.5s later. It is only taken when you are missing a dash. |
+| **Blocker** | Drag out a phase blocker zone (see the Platformer movement table). |
+| *(any object)* | **Appears on trigger key**: select cards, ledges, springs, boosts or blockers and give them a key. They stay hidden until a trigger flag with that key is touched. Leave it empty for "always there". |
 | **Start** | Move the spawn point. |
 | **Text** | Click to place a line of text, then type it in the **Text** box (up to 80 characters). **Size** sets how big it is (8 to 96). Use it for hints like "Slide here". |
 | **Erase** | Click something to delete it. |
@@ -194,13 +234,14 @@ Everything is in design units. `(0, 0)` is the top-left corner, `y` grows downwa
     {"x":960,"y":500}
   ],
   "pickups": [],
+  "blockers": [],
   "texts": [
     {"x":320,"y":440,"text":"Run to the flag!","size":24}
   ]
 }
 ```
 
-`cards` are solid, `ledges` can be jumped up through, `springs` bounce you. `boosts` are speed boost zones: a box plus `dir` (degrees: 0 right, 90 up, 180 left, 270 down, or the diagonals in between) and `power`, the speed it brings you up to (100 to 2000; running is about 295). Maps without boosts can leave the list out. A card with `"noWallJump":true` can't be wall jumped, and one with `"noGrapple":true` can't be hooked. A card can have both. The fields are left out on normal cards. `texts` are drawn on the level and don't collide: `x`/`y` is the left end of the line, `size` is 8 to 96, and `text` is up to 80 characters. Ledges are always 12 tall and springs 14 tall. A map holds up to 200 of each kind. Anything loaded from a file, a link or another player is checked first: unknown fields are dropped, numbers are clamped into the level, and broken entries are skipped.
+`cards` are solid, `ledges` can be jumped up through, `springs` bounce you. `blockers` are phase blocker boxes. A flag can have `"type":"any"` (finish flag) or `"type":"trigger"` with a `"key"` (1 to 99); plain checkpoints have no type. Cards, ledges, springs, boosts and blockers can have a `"key"`: they are hidden until a trigger flag with that key is touched. `boosts` are speed boost zones: a box plus `dir` (degrees: 0 right, 90 up, 180 left, 270 down, or the diagonals in between) and `power`, the speed it brings you up to (100 to 2000; running is about 295). Maps without boosts can leave the list out. A card with `"phaseExit"` (`"left"`, `"right"`, `"up"` or `"down"`) always pushes you out that side when you phase into it. A card with `"noWallJump":true` can't be wall jumped, and one with `"noGrapple":true` can't be hooked. A card can have both. The fields are left out on normal cards. `texts` are drawn on the level and don't collide: `x`/`y` is the left end of the line, `size` is 8 to 96, and `text` is up to 80 characters. Ledges are always 12 tall and springs 14 tall. A map holds up to 200 of each kind. Anything loaded from a file, a link or another player is checked first: unknown fields are dropped, numbers are clamped into the level, and broken entries are skipped.
 
 ### Tag variants
 
@@ -222,6 +263,59 @@ A team game on the dashboard page, with the same controls and platforms as Tag. 
 
 The Platformer code is in the `PLATFORMER` section at the bottom of `engine.js`. No tagging or bot runs in that mode. Two unused experiments are still in the code (aimed grapple and dash charges); nothing in the game turns them on.
 
+## Skins
+
+Skins are special looks you earn, shown in **Style** under **Skins**. Each is about the size of a normal runner and looks clearly different (your color choice is replaced by the skin's own look while you wear it). Other players see the skin you wear. Locked skins show how to earn them and how far along you are.
+
+| Skin | How to earn it |
+|---|---|
+| **Graduate** (cap, gown, tassel) | Finish every level (the campaign) |
+| **Gold Medalist** (medal, shine) | Beat the Gold time on every level that has a dev ghost |
+| **Dev Ghost** (halo, hollow eyes, glow) | Beat the dev time on every level that has a dev ghost |
+| **Shadow Ninja** (headband, sword) | Stay un-tagged ("not IT") for 30 s in a row against hard bots, with no other players in the room. The bots must all be set to Hard (not Mixed) |
+| **Alarm Clock** (clock head, bells) | Be alive for a minute in Overdue (on any difficulty) |
+| **Crispy** (singed, smoking) | Get blown up by the fuse in Hot Potato |
+| **Medic** (nurse cap, red cross) | Unfreeze 10 runners in Freeze Tag (running total) |
+| **Zombie** (green, stitched, red eye) | Infect 10 runners in Infection (running total) |
+| **Architect** (hard hat, blueprint) | Make a map: **Save file** in the level editor, with at least one card and a flag (the editor is developer mode only) |
+
+- What you have earned and the counters (unfrozen, infected, your best streaks) are saved in the browser, and with an account they follow you: skins from every device are added together and counters keep the larger value.
+- If the list of levels or the dev times change later, skins you already earned stay yours.
+- In developer mode every skin can be tried ("Dev preview") without earning it.
+- **Dev Devil** is the developer's own skin: the Dev Ghost in a devil scheme (red, horns, glowing eyes, a spade-tipped tail). It cannot be earned and nothing in the game unlocks it. It is worn only by an account that was **granted** it (see "Granting a skin" below), so you have to be signed in. It is not listed for anyone else, and developer mode does not give it. Other players do see it on you, so they can tell who the dev is.
+- To add a skin, add one entry to `SKINS` in `skins.js` (its colors, what it adds on top, and how to earn it) and give it a rule in the SKINS AND UNLOCKS section of `engine.js`.
+
+## Accounts (optional)
+
+With accounts, a player signs in with Google and their **best times, ghosts, skins, name, color and keys** follow them to any device (home and school). Without them the game works exactly as before, with everything saved in the browser. Accounts are off until you fill in `firebase-config.js`.
+
+**What it does**
+- The menu gets an account line with **Sign in with Google**. Until someone clicks it, nothing from Google is loaded.
+- Times are always saved in the browser first, then copied to the account. When a device signs in, its times and the account's are merged and **the faster time always wins**, so nothing is lost and a slower run never overwrites a faster one.
+- Name, color, keys and the skin being worn use the most recent change. A new best is sent right away (only if the account does not already have a faster one); settings and newly earned skins a moment after they change.
+- Skins and counters are added together across devices: a skin earned anywhere stays earned, and counters keep the larger value.
+- **Sign out** asks whether to also remove the saved times and skins from this device (the account keeps them). Do that on shared computers. If a different account signs in on a device that holds someone else's times and skins, it asks whether to add them to the new account or throw them away.
+- **Delete** removes the account and everything stored online for it (the times on this device stay).
+- Forgetting a level's time (the arrow in Levels, or `G G`) also removes it from the account.
+
+**What is stored.** In your Firebase project: Firebase keeps the Google sign-in (name and email, visible to you in the console). The game's database only holds the player's id, best times with their ghosts, earned skins and counters, name, color, worn skin and keys. The game never stores or shows anyone's email. If players are under 13, check with the school before turning accounts on: Google sign-in collects an email address.
+
+**Setup (about 10 minutes, free tier)**
+1. Go to [console.firebase.google.com](https://console.firebase.google.com), **Add project** (you can turn Analytics off).
+2. **Build > Authentication > Get started > Sign-in method > Google > Enable**, pick a support email, save.
+3. **Authentication > Settings > Authorized domains > Add domain**: add `YOUR-USERNAME.github.io` (`localhost` is already there).
+4. **Build > Firestore Database > Create database** (production mode, any location).
+5. **Firestore > Rules**: paste the contents of `firestore.rules` and **Publish** (do this again whenever `firestore.rules` changes, for example when skins were added). These rules let each signed-in player read and write only their own data, and only data in the shape the game writes.
+6. **Project settings (gear) > General > Your apps > Web (`</>`)**: register an app, then copy the `firebaseConfig` values into `firebase-config.js` (replace `null`). These values are public by design.
+7. Upload `cloud.js` and `firebase-config.js` with the other files. Reload the site: the account line appears in the menu.
+
+**Granting a skin.** A skin can be given to one account without being earned. In Firestore, add a collection `grants`, with a document whose id is the account's user id (find it under Authentication > Users) and a field `skins` (an array) such as `["devil"]`. The rules let a player read only their own grant and let nobody write grants from the game, so only you, in the Firebase console, can give one. After signing in, the skin shows in that account's Style menu. This works for any skin, so it can also be a prize for someone.
+
+**Good to know**
+- A signed-in player's page load reads their saved records once (one read per level time). The free tier allows 50,000 reads a day.
+- Times come from the player's own browser, so a determined player could fake one. That only affects their own account; there is no public leaderboard.
+- Signing in uses a pop-up window, so pop-up blockers can stop it (the game says so).
+
 ## Files
 
 | File | What is in it |
@@ -230,8 +324,13 @@ The Platformer code is in the `PLATFORMER` section at the bottom of `engine.js`.
 | `style.css` | Styles |
 | `engine.js` | Game rules: config, physics, collision, grapple, Tag and variants, Overdue, bots, Platformer levels, best times and the level editor, drawing, dev tools |
 | `online.js` | Networking and player snapshots |
-| `app.js` | Menus (including the Levels screen), chat, keyboard, the fake dashboard, start/stop, the editor toolbar |
-| `maps/` | The Platformer maps (`.json`) and `index.json`, which lists them in play order |
+| `skins.js` | The skins: how each one looks and how it is earned |
+| `cloud.js` | Accounts: Google sign-in, the online database and the syncing (only loads Firebase once someone signs in) |
+| `firebase-config.js` | Your Firebase project settings. Leave `null` to keep accounts off |
+| `firestore.rules` | The database rules to paste into the Firebase console (not used by the site itself) |
+| `app.js` | Menus (including the Levels screen, the Lobby and the Keys menu), chat, keyboard and key bindings, the fake dashboard, start/stop, the editor toolbar |
+| `maps/` | The Platformer maps (`.json`) and `1-index.json`, which lists them in play order (named so it sorts first) |
+| `dev-ghosts/` | The dev ghost files and `1-index.json`, which lists them (see "Dev ghosts and medals") |
 
 The old version with Fight mode and the follow camera is saved in `fight-version/`, for anyone who wants to build on it. It is a full copy of the site: put its files together in one folder to run it.
 
@@ -244,8 +343,11 @@ The old version with Fight mode and the follow camera is saved in `fight-version
 | Hot Potato fuse, Freeze Tag auto-thaw | `POTATO_FUSE`, `FROZEN_AUTO_THAW` in `engine.js` |
 | Solid cards or one-way cards (Tag) | `SOLID_CARDS` in `engine.js` |
 | Slide speed, duration and stacking | `SLIDE` in `engine.js` |
-| The map order | `maps/index.json` |
+| The map order | `maps/1-index.json` |
+| Medal times (how much slower than the dev time) | `MEDALS` in `engine.js` |
 | Slide stacking strength | `SLIDE_STACK_MUL`, `SLIDE_STACK_ADD`, `SLIDE_CAP_STEP`, `SLIDE_CAP_MAX` in `DEFAULTS` |
+| Dashes after leaving the ground, coin respawn time | `DASH_LIMIT` (3), `COIN_RESPAWN` (2.5s) in `engine.js` |
+| Sliding hitbox height | `SLIDE_H` (7) in `engine.js` |
 | Slide stacking timing | `SLIDE.COOLDOWN` (0.25s) and `SLIDE.DURATION` (0.8s) in `engine.js` |
 | Slide climb height and speed | `CLIMB` in `engine.js` |
 | Rope slingshot strength | `SLING` in `engine.js` |
@@ -266,10 +368,10 @@ Then open `http://localhost:8000`. If you don't have Python, run `npx serve` ins
 
 ## Put it on GitHub Pages
 
-1. Make sure the folder holds only the files above plus the `maps` folder. **No screenshots, schedules, photos or anything personal.** Everything uploaded to a public repo is public, and deleting it later doesn't reliably take it back.
+1. Make sure the folder holds only the files above plus the `maps` and `dev-ghosts` folders. **No screenshots, schedules, photos or anything personal.** Everything uploaded to a public repo is public, and deleting it later doesn't reliably take it back.
 2. On GitHub, click **New repository**. Name it, choose **Public**, and leave "Add a README" unticked.
 3. On the empty repo page, click **uploading an existing file**.
-4. Drag in the individual files and the `maps` folder (not the folder that holds everything), then click **Commit changes**. Open the `maps` folder in the repo afterwards and check all the map files and `index.json` are there.
+4. Drag in the individual files and the `maps` and `dev-ghosts` folders (not the folder that holds everything), then click **Commit changes**. Open the `maps` folder in the repo afterwards and check all the map files and `1-index.json` are there.
 5. Go to **Settings → Pages**. Under **Build and deployment**, set Source to **Deploy from a branch**, Branch to `main`, folder to `/ (root)`, and click **Save**.
 6. Wait 1 to 2 minutes. The link appears at the top of that page: `https://YOUR-USERNAME.github.io/REPO-NAME/`.
 7. Open the link, press Ctrl+Shift+R, and test with two devices in the same room.

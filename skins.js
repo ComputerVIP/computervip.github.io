@@ -1,0 +1,307 @@
+// SKINS: special looks that are earned, not picked from the color list. Each one is about the size of a normal
+// runner (14 x 18, plus a few units of hat on top) and looks clearly different. The runner is still drawn by
+// drawRunner in engine.js: a skin gives it colors, can hide the usual hat, eye and legs, and draws its extras on top.
+//
+// A skin is { id, name, how, colors (body, hat, scarf), top, alpha, hideHat, noEye, noLegs, noScarf, before(c, g), draw(c, g) }
+//   how    what you do to earn it (shown in the Style menu)
+//   top    how many units it stands above the usual hat (so names and tags are lifted over it)
+//   devOnly  true: not earned and not shown to players; only developer mode can wear it (others still see it on you)
+//   pad    extra room the Style menu's picture leaves above it (for things like smoke that drift higher)
+//   g      where the runner is: x, y, w, h, cx, f (facing, 1 or -1), sliding, t (time, ms),
+//          hx, hy (the middle of the head: the dome sits above hy), and eyeX, eyeY (where the usual eye goes)
+// Everything is drawn with small shapes, so adding a skin means adding one object to SKINS below.
+
+const TAU = Math.PI * 2;
+const bodyPath = (c, g) => {
+    c.beginPath();
+    if (g.sliding) c.roundRect(g.x, g.y + 1, g.w + 2, g.h - 1, 4);
+    else c.roundRect(g.x + 2, g.y + 4, g.w - 4, 10, 4);
+};
+const dot = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); };
+
+export const SKINS = [
+    {
+        id: 'grad', name: 'Graduate', how: 'Finish every level (the campaign)',
+        colors: { body: '#1e3a8a', hat: '#1e40af', scarf: '#fbbf24' }, top: 2,
+        draw(c, g) {
+            const { hx, hy, f, t, cx, y } = g;
+            if (!g.sliding) { // white collar and a gold tie on the gown
+                c.fillStyle = '#f8fafc';
+                c.beginPath(); c.moveTo(cx - 2.8, y + 4.2); c.lineTo(cx, y + 8); c.lineTo(cx + 2.8, y + 4.2); c.closePath(); c.fill();
+                c.fillStyle = '#fbbf24';
+                c.fillRect(cx - 0.6, y + 8, 1.2, 4.6);
+            }
+            c.fillStyle = '#0f172a'; // the mortarboard: a flat square seen from a little above
+            c.beginPath(); c.moveTo(hx - 8, hy - 4.2); c.lineTo(hx, hy - 6.9); c.lineTo(hx + 8, hy - 4.2); c.lineTo(hx, hy - 2.2); c.closePath(); c.fill();
+            c.fillStyle = '#334155';
+            c.beginPath(); c.moveTo(hx - 8, hy - 4.2); c.lineTo(hx, hy - 2.2); c.lineTo(hx + 8, hy - 4.2); c.lineTo(hx, hy - 3.7); c.closePath(); c.fill();
+            const sway = Math.sin(t * 0.006) * 0.9; // the tassel swings
+            c.strokeStyle = '#fbbf24'; c.lineWidth = 1;
+            c.beginPath(); c.moveTo(hx, hy - 4.5); c.lineTo(hx + f * 6, hy - 4.2); c.lineTo(hx + f * 6.4 + sway, hy - 0.6); c.stroke();
+            c.fillStyle = '#fbbf24'; c.fillRect(hx + f * 6.4 + sway - 0.9, hy - 1, 1.8, 2.4);
+        },
+    },
+    {
+        id: 'gold', name: 'Gold Medalist', how: 'Beat the Gold time on every level',
+        colors: { body: '#fbbf24', hat: '#d97706', scarf: '#fff7ed' },
+        draw(c, g) {
+            const { hx, hy, x, y, cx, t } = g;
+            c.strokeStyle = '#92400e'; c.lineWidth = 0.9; // a darker gold outline
+            bodyPath(c, g); c.stroke();
+            c.beginPath(); c.arc(hx, hy, 5.2, Math.PI, 0); c.stroke();
+            c.fillStyle = '#fffbeb'; // a star on the cap
+            c.beginPath();
+            for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? 0.9 : 2.1; c.lineTo(hx + Math.cos(a) * rr, hy - 2.6 + Math.sin(a) * rr); }
+            c.closePath(); c.fill();
+            if (!g.sliding) { // a medal on a red ribbon
+                c.strokeStyle = '#dc2626'; c.lineWidth = 1.4;
+                c.beginPath(); c.moveTo(cx - 3, y + 4.4); c.lineTo(cx, y + 9); c.moveTo(cx + 3, y + 4.4); c.lineTo(cx, y + 9); c.stroke();
+                c.fillStyle = '#fffbeb'; c.strokeStyle = '#92400e'; c.lineWidth = 0.8;
+                c.beginPath(); c.arc(cx, y + 10.8, 2.7, 0, TAU); c.fill(); c.stroke();
+                c.fillStyle = '#f59e0b'; dot(c, cx, y + 10.8, 1.2);
+            }
+            c.save(); // a shine that sweeps across the body
+            bodyPath(c, g); c.clip();
+            const p = ((t * 0.0013) % 2.6) - 0.6;
+            c.fillStyle = 'rgba(255, 255, 255, 0.6)';
+            c.beginPath(); c.moveTo(x + p * 18 - 3, y + 2); c.lineTo(x + p * 18, y + 2); c.lineTo(x + p * 18 - 7, y + 16); c.lineTo(x + p * 18 - 10, y + 16); c.closePath(); c.fill();
+            c.restore();
+            if (Math.sin(t * 0.004) > 0.8) { // a little sparkle now and then
+                c.fillStyle = '#fffbeb';
+                c.fillRect(hx + 3.5, hy - 7, 1.2, 4); c.fillRect(hx + 2, hy - 5.6, 4.2, 1.2);
+            }
+        },
+    },
+    {
+        id: 'ghost', name: 'Dev Ghost', how: 'Beat the dev time on every level',
+        colors: { body: '#fef3c7', hat: '#fde68a', scarf: '#facc15' }, top: 3, alpha: 0.88, noLegs: true, noEye: true,
+        before(c, g) { // a soft glow
+            const gr = c.createRadialGradient(g.cx, g.y + 9, 1, g.cx, g.y + 9, 12.5);
+            gr.addColorStop(0, 'rgba(253, 224, 71, 0.4)'); gr.addColorStop(1, 'rgba(253, 224, 71, 0)');
+            c.fillStyle = gr; dot(c, g.cx, g.y + 9, 12.5);
+        },
+        draw(c, g) {
+            const { hx, hy, f, x, y, t } = g;
+            if (!g.sliding) { // a wavy ghost tail instead of legs
+                const wv = (i) => Math.sin(t * 0.01 + i * 1.7) * 1.2;
+                c.fillStyle = '#fef3c7';
+                c.beginPath(); c.moveTo(x + 2, y + 12);
+                c.lineTo(x + 2, y + 16 + wv(0));
+                for (let k = 0; k < 3; k++) c.quadraticCurveTo(x + 2 + (k + 0.5) * (10 / 3), y + 19.6 + wv(k), x + 2 + (k + 1) * (10 / 3), y + 16 + wv(k + 1));
+                c.lineTo(x + 12, y + 12); c.closePath(); c.fill();
+            }
+            c.fillStyle = '#1e293b'; // hollow eyes
+            c.beginPath(); c.ellipse(hx - 2 + f * 1.2, hy + 0.9, 1.1, 1.7, 0, 0, TAU); c.fill();
+            c.beginPath(); c.ellipse(hx + 2 + f * 1.2, hy + 0.9, 1.1, 1.7, 0, 0, TAU); c.fill();
+            c.strokeStyle = '#facc15'; c.lineWidth = 1.3; // a halo
+            c.beginPath(); c.ellipse(hx, hy - 7.2, 4.6, 1.5, 0, 0, TAU); c.stroke();
+        },
+    },
+    {
+        id: 'ninja', name: 'Shadow Ninja', how: 'Stay un-tagged for 30 s against hard bots (no players)',
+        colors: { body: '#0f172a', hat: '#111827', scarf: '#dc2626' }, noEye: true, noScarf: true,
+        before(c, g) { // a sword on the back, behind the body
+            if (g.sliding) return;
+            const back = -g.f;
+            c.lineCap = 'round';
+            c.strokeStyle = '#cbd5e1'; c.lineWidth = 1.2;
+            c.beginPath(); c.moveTo(g.cx + back * 2, g.y + 12); c.lineTo(g.cx + back * 7.4, g.y + 0.6); c.stroke();
+            c.strokeStyle = '#fbbf24'; c.lineWidth = 1.6;
+            c.beginPath(); c.moveTo(g.cx + back * 5.2, g.y + 4.7); c.lineTo(g.cx + back * 7.8, g.y + 5.9); c.stroke();
+        },
+        draw(c, g) {
+            const { hx, hy, f, x, y, t, sliding } = g;
+            const back = -f;
+            c.fillStyle = '#dc2626'; // the headband and its two tails, flapping
+            c.fillRect(hx - 5.2, hy - 1.7, 10.4, 2.2);
+            const fl = Math.sin(t * 0.02) * 1.5;
+            c.strokeStyle = '#dc2626'; c.lineWidth = 1.5; c.lineCap = 'round';
+            for (let k = 0; k < 2; k++) {
+                c.beginPath(); c.moveTo(hx + back * 5, hy - 0.6);
+                c.quadraticCurveTo(hx + back * (8.5 + k * 2), hy - 1.6 + fl + k * 1.6, hx + back * (12 + k * 3), hy + 0.4 + fl * 1.5 + k * 2.6);
+                c.stroke();
+            }
+            c.fillStyle = '#f8fafc'; // an eye slit
+            const ex = f === 1 ? hx + 0.3 : hx - 4.5;
+            c.fillRect(ex, hy - 0.8, 4.2, 1.5);
+            c.fillStyle = '#0f172a'; c.fillRect(ex + (f === 1 ? 2.6 : 0.5), hy - 0.7, 1.1, 1.3);
+            if (!sliding) {
+                c.fillStyle = '#dc2626'; c.fillRect(x + 2, y + 9.6, 10, 1.6); // sash
+            }
+        },
+    },
+    {
+        id: 'clock', name: 'Alarm Clock', how: 'Last over a minute in Overdue',
+        colors: { body: '#e5e7eb', hat: '#dc2626', scarf: '#dc2626' }, top: 2, hideHat: true, noEye: true,
+        draw(c, g) {
+            const { hx, hy, t } = g;
+            c.fillStyle = '#dc2626'; // two bells
+            for (const s of [-1, 1]) { c.beginPath(); c.arc(hx + s * 3.8, hy - 4.3, 2.2, Math.PI, 0); c.fill(); }
+            c.strokeStyle = '#7f1d1d'; c.lineWidth = 0.9; // the hammer between them
+            c.beginPath(); c.moveTo(hx - 3.8, hy - 5.5); c.lineTo(hx, hy - 6.4); c.lineTo(hx + 3.8, hy - 5.5); c.stroke();
+            c.fillStyle = '#ffffff'; c.strokeStyle = '#b91c1c'; c.lineWidth = 1.4; // the face
+            c.beginPath(); c.arc(hx, hy, 4.7, 0, TAU); c.fill(); c.stroke();
+            c.fillStyle = '#475569';
+            for (let i = 0; i < 4; i++) dot(c, hx + Math.sin(i * Math.PI / 2) * 3.4, hy - Math.cos(i * Math.PI / 2) * 3.4, 0.5);
+            const hand = (a, len, w, col) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx + Math.sin(a) * len, hy - Math.cos(a) * len); c.stroke(); };
+            hand(t * 0.0004, 2.4, 1, '#0f172a');
+            hand(t * 0.0048, 3.4, 0.7, '#0f172a');
+            hand(t * 0.0126, 3.6, 0.5, '#dc2626'); // the second hand sweeps
+        },
+    },
+    {
+        id: 'crispy', name: 'Crispy', how: 'Blow up in Hot Potato',
+        colors: { body: '#292524', hat: '#1c1917', scarf: '#9a3412' }, top: 3, pad: 8, noEye: true,
+        draw(c, g) {
+            const { hx, hy, x, y, f, t } = g;
+            c.strokeStyle = '#1c1917'; c.lineWidth = 1; // singed hair standing on end
+            for (let k = -2; k <= 2; k++) {
+                c.beginPath(); c.moveTo(hx + k * 1.8, hy - 4.6 + Math.abs(k) * 0.5);
+                c.quadraticCurveTo(hx + k * 2.8, hy - 8.4, hx + k * 3.4 + Math.sin(t * 0.01 + k) * 0.8, hy - 6.3 + Math.abs(k));
+                c.stroke();
+            }
+            c.fillStyle = '#78716c'; // soot
+            c.beginPath(); c.ellipse(hx + f * 1.5, hy + 2.6, 3, 1.4, 0, 0, TAU); c.fill();
+            if (!g.sliding) for (let i = 0; i < 3; i++) { // glowing embers on the body
+                c.fillStyle = `rgba(251, 146, 60, ${0.35 + 0.55 * Math.abs(Math.sin(t * 0.008 + i * 2))})`;
+                c.fillRect(x + 3.2 + i * 3.4, y + 7 + (i % 2) * 3, 1.6, 1.6);
+            }
+            c.fillStyle = '#fafaf9'; // wide dazed eye
+            dot(c, g.eyeX + 1.1, g.eyeY + 1.1, 1.9);
+            c.fillStyle = '#1c1917'; dot(c, g.eyeX + 1.1 + f * 0.5, g.eyeY + 1.1, 0.8);
+            for (let i = 0; i < 3; i++) { // smoke puffs drifting up
+                const ph = (t * 0.0007 + i / 3) % 1;
+                c.fillStyle = `rgba(120, 113, 108, ${(1 - ph) * 0.5})`;
+                dot(c, hx + Math.sin(ph * 6 + i * 2) * 2.2, hy - 6.6 - ph * 5.4, 1 + ph * 1.8);
+            }
+        },
+    },
+    {
+        id: 'medic', name: 'Medic', how: 'Unfreeze 10 runners in Freeze Tag',
+        colors: { body: '#f8fafc', hat: '#f8fafc', scarf: '#ef4444' }, top: 1, hideHat: true, noEye: true,
+        draw(c, g) {
+            const { hx, hy, f, cx, y } = g;
+            c.strokeStyle = '#94a3b8'; c.lineWidth = 0.8; // an outline so white shows up on a light page
+            bodyPath(c, g); c.stroke();
+            c.fillStyle = '#f8fafc'; // the nurse cap
+            c.beginPath(); c.roundRect(hx - 4.8, hy - 5.7, 9.6, 5, 1.4); c.fill(); c.stroke();
+            c.fillStyle = '#ef4444';
+            c.fillRect(hx + f * 0.4 - 0.5, hy - 5, 1, 3.4); c.fillRect(hx + f * 0.4 - 1.7, hy - 3.8, 3.4, 1);
+            c.fillStyle = '#334155'; c.fillRect(g.eyeX, g.eyeY, 2.3, 2.3);
+            if (!g.sliding) { c.fillStyle = '#ef4444'; c.fillRect(cx - 0.9, y + 6.4, 1.8, 6); c.fillRect(cx - 3, y + 8.5, 6, 1.8); } // the red cross
+        },
+    },
+    {
+        id: 'zombie', name: 'Zombie', how: 'Infect 10 runners in Infection',
+        colors: { body: '#65a30d', hat: '#3f6212', scarf: '#7f1d1d' }, noEye: true,
+        draw(c, g) {
+            const { hx, hy, x, y, f, cx } = g;
+            c.shadowColor = '#ef4444'; c.shadowBlur = 3; // red glowing eye
+            c.fillStyle = '#ef4444'; c.fillRect(g.eyeX, g.eyeY, 2.3, 2.3);
+            c.shadowBlur = 0;
+            c.fillStyle = '#4d7c0f'; // the arm held out in front
+            c.fillRect(f === 1 ? x + 11 : x - 4, y + (g.sliding ? 2 : 6.2), 5, 2.2);
+            c.fillStyle = '#365314'; c.fillRect(f === 1 ? x + 14.4 : x - 4.4, y + (g.sliding ? 1.6 : 5.8), 1.8, 3);
+            if (!g.sliding) {
+                c.fillStyle = '#4d7c0f'; // a torn shirt with a ragged edge
+                c.beginPath(); c.moveTo(x + 2, y + 9.2); c.lineTo(x + 12, y + 9.2); c.lineTo(x + 12, y + 13.4);
+                for (let k = 0; k < 5; k++) c.lineTo(x + 12 - (k + 1) * 2, y + (k % 2 ? 13.4 : 11.4));
+                c.closePath(); c.fill();
+                c.strokeStyle = '#1a2e05'; c.lineWidth = 0.7; // stitches
+                for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(cx - 3 + i * 3 - 0.9, y + 5.6); c.lineTo(cx - 3 + i * 3 + 0.9, y + 7.2); c.moveTo(cx - 3 + i * 3 + 0.9, y + 5.6); c.lineTo(cx - 3 + i * 3 - 0.9, y + 7.2); c.stroke(); }
+            }
+            c.fillStyle = '#d6d3d1'; c.fillRect(hx - 4.6, hy - 2.4, 5, 1.7); // a bandage on the head
+        },
+    },
+    {
+        id: 'builder', name: 'Architect', how: 'Make a map (Save file in the level editor)',
+        colors: { body: '#f97316', hat: '#facc15', scarf: '#e5e7eb' },
+        before(c, g) { // a rolled-up blueprint on the back, behind the body
+            if (g.sliding) return;
+            c.lineCap = 'butt';
+            c.strokeStyle = '#f1f5f9'; c.lineWidth = 3;
+            c.beginPath(); c.moveTo(g.cx - g.f * 1.4, g.y + 12.4); c.lineTo(g.cx - g.f * 7.2, g.y + 1.6); c.stroke();
+            c.strokeStyle = '#2563eb'; c.lineWidth = 3;
+            c.beginPath(); c.moveTo(g.cx - g.f * 3.3, g.y + 8.9); c.lineTo(g.cx - g.f * 4.4, g.y + 6.9); c.stroke();
+        },
+        draw(c, g) {
+            const { hx, hy, x, y, f } = g;
+            c.fillStyle = '#eab308'; // hard hat: brim, ridge and a lamp
+            c.fillRect(hx - 6.6, hy - 0.8, 13.2, 1.8);
+            c.fillRect(hx - 0.9, hy - 5.2, 1.8, 3.4);
+            c.fillStyle = '#fffbeb'; dot(c, hx + f * 3.4, hy - 2.6, 1.1);
+            c.fillStyle = '#e2e8f0'; // reflective stripes on the vest
+            if (g.sliding) c.fillRect(x + 1, y + 2.6, 14, 1.2);
+            else { c.fillRect(x + 2, y + 6.6, 10, 1.3); c.fillRect(x + 2, y + 10.2, 10, 1.3); }
+        },
+    },
+    {
+        // The developer's own look: the Dev Ghost, but a devil. Not earned and nothing in the game unlocks it: it is worn
+        // only by an account the project owner granted it to (the grants collection, see firestore.rules). Other
+        // players still see it on you, so everyone can tell who the dev is.
+        id: 'devil', name: 'Dev Devil', how: 'Developer only', devOnly: true,
+        colors: { body: '#b91c1c', hat: '#7f1d1d', scarf: '#f97316' }, top: 4, pad: 8, alpha: 0.92, noLegs: true, noEye: true,
+        before(c, g) {
+            const { cx, y, f, t, sliding } = g;
+            const gr = c.createRadialGradient(cx, y + 9, 1, cx, y + 9, 12.5); // a red glow
+            gr.addColorStop(0, 'rgba(239, 68, 68, 0.42)'); gr.addColorStop(1, 'rgba(239, 68, 68, 0)');
+            c.fillStyle = gr; dot(c, cx, y + 9, 12.5);
+            if (sliding) return;
+            const sw = Math.sin(t * 0.008) * 2; // a pointed tail with a spade tip, swishing behind
+            const bx = -f, ex = cx + bx * 10.5, ey = y + 8 + sw * 0.6;
+            c.strokeStyle = '#7f1d1d'; c.lineWidth = 1.4; c.lineCap = 'round';
+            c.beginPath(); c.moveTo(cx + bx * 3, y + 12.5); c.quadraticCurveTo(cx + bx * 10, y + 14.5 + sw, ex, ey); c.stroke();
+            c.fillStyle = '#7f1d1d';
+            c.beginPath(); c.moveTo(ex, ey - 3); c.lineTo(ex + 2, ey + 0.4); c.lineTo(ex - 2, ey + 0.4); c.closePath(); c.fill();
+        },
+        draw(c, g) {
+            const { hx, hy, f, x, y, t } = g;
+            if (!g.sliding) { // the ghost's wavy bottom instead of legs
+                const wv = (i) => Math.sin(t * 0.01 + i * 1.7) * 1.2;
+                c.fillStyle = '#b91c1c';
+                c.beginPath(); c.moveTo(x + 2, y + 12);
+                c.lineTo(x + 2, y + 16 + wv(0));
+                for (let k = 0; k < 3; k++) c.quadraticCurveTo(x + 2 + (k + 0.5) * (10 / 3), y + 19.6 + wv(k), x + 2 + (k + 1) * (10 / 3), y + 16 + wv(k + 1));
+                c.lineTo(x + 12, y + 12); c.closePath(); c.fill();
+            }
+            c.fillStyle = '#1c0505'; // two curved horns
+            for (const s of [-1, 1]) {
+                const hxs = (v) => hx + s * v;
+                c.beginPath(); c.moveTo(hxs(4.6), hy - 2.8);
+                c.quadraticCurveTo(hxs(6.8), hy - 6.4, hxs(4.9), hy - 9.6);
+                c.quadraticCurveTo(hxs(2.5), hy - 6.8, hxs(1.5), hy - 4.7);
+                c.closePath(); c.fill();
+            }
+            const ox = f * 1.1; // glowing, angry eyes
+            c.shadowColor = '#fbbf24'; c.shadowBlur = 3; c.fillStyle = '#fde047';
+            c.beginPath(); c.moveTo(hx - 3.9 + ox, hy - 0.3); c.lineTo(hx - 0.9 + ox, hy + 1.1); c.lineTo(hx - 3.7 + ox, hy + 2); c.closePath(); c.fill();
+            c.beginPath(); c.moveTo(hx + 3.9 + ox, hy - 0.3); c.lineTo(hx + 0.9 + ox, hy + 1.1); c.lineTo(hx + 3.7 + ox, hy + 2); c.closePath(); c.fill();
+            c.shadowBlur = 0;
+            if (!g.sliding) { // a jagged grin
+                c.strokeStyle = '#fde68a'; c.lineWidth = 0.8;
+                c.beginPath(); c.moveTo(hx - 2.6 + ox, hy + 3.6);
+                for (let i = 0; i < 5; i++) c.lineTo(hx - 2.6 + ox + (i + 1) * 1.04, hy + 3.6 + (i % 2 ? 0 : 0.9));
+                c.stroke();
+            }
+            for (let i = 0; i < 3; i++) { // embers rising
+                const ph = (t * 0.0009 + i / 3) % 1;
+                c.fillStyle = `rgba(251, 146, 60, ${(1 - ph) * 0.9})`;
+                dot(c, hx + Math.sin(ph * 7 + i * 2.3) * 5, hy - 2 - ph * 11, 0.9 + (1 - ph) * 0.4);
+            }
+        },
+    },
+];
+export const SKIN_BY_ID = Object.fromEntries(SKINS.map((s) => [s.id, s]));
+
+/** Where everything of a runner is, for a skin's drawing. */
+export function skinGeometry(r, t) {
+    const sliding = !!r.sliding;
+    const cx = r.x + r.w / 2;
+    const f = r.facing === -1 ? -1 : 1;
+    return {
+        x: r.x, y: r.y, w: r.w, h: r.h, cx, f, sliding, t,
+        hx: sliding ? cx + f * 4 : cx, hy: sliding ? r.y + 2 : r.y + 4.5,
+        eyeX: sliding ? (f === 1 ? r.x + 9 : r.x + 3) : (f === 1 ? r.x + 8.5 : r.x + 3),
+        eyeY: sliding ? r.y + 3 : r.y + 4.2,
+    };
+}

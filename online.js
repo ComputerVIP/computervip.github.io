@@ -1,5 +1,5 @@
 // ONLINE: networking (MQTT relay, WebRTC mesh, other tabs), lobby discovery, and player snapshots.
-import { G, local, view, makeRunner, roomKey, playerName, MODES, isPlatformer, mapKey, overdueSnapshot } from './engine.js';
+import { G, local, view, makeRunner, roomKey, playerName, MODES, isPlatformer, mapKey, overdueSnapshot, validSkin } from './engine.js';
 
 // ===========================================================================
 // NETWORK TRANSPORTS & LOBBIES
@@ -281,6 +281,8 @@ export function buildPayload() {
         gax: anchor.nx,
         gby: anchor.by,
         od: overdueSnapshot(), // Overdue host only: the floor, the dots and the round
+        glow: isPlatformer() && !!local.devGlow, // beat the dev time on this level
+        skin: G.skin, // the skin worn (others check it against the list of skins)
         updatedAt: Date.now(),
     };
 }
@@ -307,6 +309,8 @@ function copyFields(rp, d) {
         label: d.label || rp.label,
         od: d.od && typeof d.od === 'object' ? d.od : null,
         odAt: d.updatedAt || 0,
+        devGlow: !!d.glow,
+        skin: validSkin(d.skin),
         lastSeen: Date.now(),
     });
     const a = fromShared(d.gax, d.gby);

@@ -1,0 +1,24 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "bot-00007",
+  "size": [1440, 810],
+  "spawn": {"x":60,"y":810},
+  "cards": [
+    {"x":600,"y":0,"w":300,"h":810,"dim":"b"},
+    {"x":905,"y":0,"w":20,"h":810,"dim":"a"}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "blockers": [
+    {"x":560,"y":0,"w":40,"h":810,"dim":"b"}
+  ],
+  "flags": [
+    {"x":1300,"y":810}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":40,"y":740,"text":"Stand in the blue wall, Tab: the blocker pushes you right","size":18}
+  ]
+}

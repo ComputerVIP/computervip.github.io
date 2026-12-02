@@ -5,14 +5,20 @@ import {
     scanWorld, stepRunner, stepBots, runTag, reconcileIt, becomeIt, startAsIt, assignRandomIt, freezeLocal, thawLocal, resetRoundState,
     drawEffects, spawnParticles, drawRunner, drawGrapple, drawVariantHud,
     runOverdue, overdueDotTaken,
-    handleJump, fastFall, toggleGrapple, grappleAction, triggerDash, flipDimension, labRestart, inCountdown,
+    handleJump, fastFall, toggleGrapple, grappleAction, triggerDash, flipDimension, labRestart, inCountdown, HINT,
     resizeView, beginFrame, clearScreen, applyDevFlags, teleportLocal,
     drawDebug, platformerUpdate, platformerDraw,
     LEVEL, EDIT, toDesign, drawLevel, levelSpawn, levelToJson, applyLevel, resetLevel, clearLevel, setLevelName,
     setEditing, setEditorTool, editorPointer, editorDelete, updateSelected, selectedItem,
     MAPS, setBuiltinMaps, selectMap, nextMap, useSavedMap, hasSavedMap, resetRecord, campaign, fmtTime, bestTimeOf,
+    setDevGhosts, medalInfo, DEV_GHOST_OPTS, setDevGhostAutoSave, PF, setGrind, exportRun, medalTimes, setMedal,
+    getRecords, hasRecords, mergeRecords, getProgress, mergeProgress, hasLocalData, clearLocalData,
+    setSkin, canWearSkin, ownsSkin, skinProgress, drawSkinPreview, mapMade, setGrants,
     selectedItems, editorCopy, editorCut, editorPaste, editorDuplicate, editorSelectAll, editorSelectNone, editorNudge,
 } from './engine.js';
+import { SKINS, SKIN_BY_ID } from './skins.js';
+import { cloudConfigured, createCloud, firebaseBackend, WAS_SIGNED_IN } from './cloud.js';
+import { FIREBASE_CONFIG } from './firebase-config.js';
 import { hooks, joinRoom, leaveRoom, send, publishPresence, getLobbies, applyPayload, pushState, stepRemotes } from './online.js';
 
 // ===========================================================================
@@ -21,13 +27,14 @@ import { hooks, joinRoom, leaveRoom, send, publishPresence, getLobbies, applyPay
 const el = {
     hud: $('game-hud'), tab: $('hud-tab'), panel: $('hud-panel'),
     p1: $('hud-p1'), dot: $('p1-color-dot'), label: $('p1-label'), it: $('p1-it-tag'), score: $('p1-score'),
-    net: $('net-status-dot'), room: $('room-code-input'), mode: $('mode-select'),
+    net: $('net-status-dot'),
     lobbyCount: $('lobby-rooms-count'), online: $('player-count-badge'),
     botDot: $('bot-indicator'), botText: $('bot-btn-text'), botRole: $('bot-role-btn'), botLevel: $('bot-level-select'),
     chat: $('chat-panel'), chatRoom: $('chat-room-label'), chatLog: $('chat-messages'), chatInput: $('chat-input'),
     chatUnread: $('chat-unread'), moreUnread: $('more-unread'),
     customizer: $('customizer-popover'), nameInput: $('player-name-input'), swatches: $('color-swatch-grid'),
-    lobby: $('lobby-popover'), lobbyList: $('lobby-list'),
+    lobby: $('lobby-popover'), lobbyList: $('lobby-list'), keys: $('keys-popover'), keysList: $('keys-list'),
+    serverMode: $('server-mode'), serverRoom: $('server-room'), hint: $('controls-hint'), respawn: $('respawn-btn'),
     levels: $('levels-popover'), levelList: $('levels-list'), levelTotal: $('levels-total'),
     backdrop: $('level-backdrop'), toast: $('canvas-toast'), trigger: $('secret-ucas-trigger'), pill: $('discovered-tag-pill'),
 };
@@ -50,6 +57,9 @@ function closePopovers() {
     el.customizer.classList.add('hidden');
     el.lobby.classList.add('hidden');
     el.levels.classList.add('hidden');
+    el.keys.classList.add('hidden');
+    cancelCapture();
+    stopSkinAnim();
 }
 
 function togglePanel(open = el.panel.classList.contains('hidden')) {
@@ -82,7 +92,8 @@ function setBackdrop() {
 
 /** Open one popover and close the others (and the panel, which they would overlap). */
 function togglePopover(which) {
-    const all = { lobby: el.lobby, customizer: el.customizer, levels: el.levels };
+    const all = { lobby: el.lobby, customizer: el.customizer, levels: el.levels, keys: el.keys };
+    cancelCapture();
     const target = all[which];
     for (const [name, box] of Object.entries(all)) if (name !== which) box.classList.add('hidden');
     target.classList.toggle('hidden');
@@ -95,6 +106,7 @@ function togglePopover(which) {
 const isChatOpen = () => !el.chat.classList.contains('hidden');
 
 function toggleChat(open = !isChatOpen()) {
+    if (open && isPlatformer()) open = false; // no chat in the Platformer
     el.chat.classList.toggle('hidden', !open);
     if (open) {
         el.chatUnread.classList.add('hidden');
@@ -123,8 +135,11 @@ const clearChat = () => { el.chatLog.innerHTML = ''; };
 // --- readouts --------------------------------------------------------------
 function applyModeUi() {
     el.hud.dataset.mode = G.mode;
-    el.mode.value = G.mode;
-    el.room.value = G.room;
+    el.serverMode.textContent = MODES[G.mode].label;
+    el.serverRoom.textContent = G.room;
+    el.respawn.textContent = isPlatformer() ? 'Restart' : 'Respawn';
+    el.respawn.title = `${el.respawn.textContent} (${keyName(binds.restart[0])})`;
+    if (isPlatformer()) toggleChat(false);
     el.chatRoom.textContent = `${MODES[G.mode].label.toUpperCase()} · ${G.room}`;
     setBackdrop();
     if (EDIT.on && !isPlatformer()) closeEditor(false);
@@ -266,6 +281,16 @@ function setupDevUi() {
         row.firstElementChild.addEventListener('change', (e) => { G.dev[key] = e.target.checked; applyDevFlags(); });
         toggles.appendChild(row);
     }
+    // Dev ghost: beating the dev time (or a first run on a map without one) downloads the new ghost file.
+    const auto = document.createElement('label');
+    auto.className = 'flex items-center gap-1 text-[10px] text-slate-200 cursor-pointer';
+    auto.title = 'When you beat the dev time on a level (or finish one with no dev ghost), the run is downloaded as ghost-<map>.json. Put it in the dev-ghosts folder, replacing the old one.';
+    auto.innerHTML = '<input type="checkbox" class="accent-amber-400"> Auto-save my ghost when I beat the dev time';
+    auto.firstElementChild.checked = DEV_GHOST_OPTS.autoSave;
+    auto.firstElementChild.addEventListener('change', (e) => setDevGhostAutoSave(e.target.checked));
+    toggles.after(auto);
+    // Console commands (F12): scb.run(), scb.run('last'), scb.medals(), scb.setMedal('gold'), scb.setMedal('gold', 1.4)
+    window.scb = { run: exportRun, medals: medalTimes, setMedal };
     // Slow motion: the game runs slower, handy for checking a jump or a slide.
     const slow = document.createElement('label');
     slow.className = 'flex items-center gap-1.5 text-[10px] text-slate-300';
@@ -320,8 +345,15 @@ function renderLevels() {
         row.appendChild(play);
         el.levelList.appendChild(row);
     };
+    const medalNote = (level, best) => {
+        const mi = medalInfo(level, best);
+        if (!mi) return '';
+        let s = mi.medal ? `  ${mi.medal.icon}` : '';
+        if (mi.next && (mi.next.id !== 'dev' || mi.seeDev)) s += `  next ${mi.next.icon} ${fmtTime(mi.next.time)}`;
+        return s;
+    };
     c.rows.forEach((row, i) => addRow(
-        `${i + 1}. ${row.name}`, row.best !== null ? `Best ${fmtTime(row.best)}` : 'No time yet', row.best !== null, MAPS.index === i, 'Play',
+        `${i + 1}. ${row.name}`, (row.best !== null ? `Best ${fmtTime(row.best)}` : 'No time yet') + medalNote(MAPS.list[i].level, row.best), row.best !== null, MAPS.index === i, 'Play',
         () => selectMap(i),
         row.best !== null ? () => { if (sure(`Forget your best time for ${row.name}?`)) { resetRecord(MAPS.list[i].level); renderLevels(); } } : null,
     ));
@@ -393,58 +425,238 @@ document.querySelectorAll('.nav-item').forEach((item) =>
 // ===========================================================================
 // KEYBOARD
 // ===========================================================================
-//   Move: WASD / arrows     Jump: W / Up / Space      Dive: S / Down in mid-air (drops through ledges on the ground)
-//   Grapple: E Q / Enter  (F or . = straight up)      Dash: Shift, C, M or double-tap left/right
-//   Menu: H      Game on/off: `
-const lastTap = { KeyA: 0, KeyD: 0, ArrowLeft: 0, ArrowRight: 0 };
-const GRAPPLE = ['KeyE', 'KeyQ', 'Slash', 'Enter'];
-const GRAPPLE_UP = ['KeyF', 'Period'];
-const DASH = ['KeyC', 'KeyM', 'ShiftLeft', 'ShiftRight'];
-const JUMP = ['KeyW', 'ArrowUp', 'Space'];
-const DOWN = ['KeyS', 'ArrowDown'];
-const BLOCKED_DEFAULTS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash'];
-const UI_SELECTOR = '#game-hud, #chat-panel, #lobby-popover, #customizer-popover, #hud-tab, #editor-panel, #editor-layer';
+// ===========================================================================
+// PROFILE AND ACCOUNT
+// ===========================================================================
+// Your name and color are remembered in this browser. With an account (cloud.js) they, the keys, and your best times
+// and ghosts follow you between devices. Settings sync by "last change wins"; times by "the faster time wins".
+const PROFILE_KEY = 'scb-profile';
+const cleanName = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 14);
+function loadProfile() {
+    try {
+        const p = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null') || {};
+        return { name: cleanName(p.name), color: Number.isInteger(p.color) && p.color >= 0 && p.color < PALETTES.length ? p.color : -1, skin: SKIN_BY_ID[p.skin] ? p.skin : '', at: Number(p.at) || 0 };
+    } catch (e) { return { name: '', color: -1, skin: '', at: 0 }; }
+}
+const profile = loadProfile();
+if (profile.name) G.name = profile.name;
+if (profile.color >= 0) G.paletteIndex = profile.color;
+if (profile.skin && !setSkin(profile.skin) && !SKIN_BY_ID[profile.skin]?.devOnly) profile.skin = ''; // a skin that is not yours (any more) is not worn (a granted one comes back once the account has loaded)
+const saveProfile = () => { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch (e) { /* storage blocked */ } };
+let cloud = null;
+/** Name, color or keys changed on this device: remember when, and tell the account. */
+function touchSettings() {
+    if (quietSettings) return;
+    profile.name = G.name;
+    profile.skin = G.skin;
+    profile.at = Date.now();
+    saveProfile();
+    cloud?.settingsChanged();
+}
+function applySettings(s) { // newer settings from the account
+    quietSettings = true;
+    try {
+        if (typeof s.name === 'string') G.name = cleanName(s.name);
+        if (Number.isInteger(s.color) && s.color >= 0 && s.color < PALETTES.length) { G.paletteIndex = s.color; profile.color = s.color; }
+        if (typeof s.skin === 'string' && (s.skin === '' || canWearSkin(s.skin))) { setSkin(s.skin); profile.skin = G.skin; }
+        if (typeof s.binds === 'string') {
+            const b = sanitizeBinds(JSON.parse(s.binds));
+            for (const a of ACTIONS) binds[a.id] = b[a.id];
+            saveBinds();
+        }
+    } catch (e) { /* ignore a setting that does not parse */ }
+    quietSettings = false;
+    profile.name = G.name;
+    profile.at = Number(s.at) || Date.now();
+    saveProfile();
+    refreshIdentity();
+    refreshHint();
+    renderSkins();
+    if (!el.keys.classList.contains('hidden')) renderKeys();
+}
+const OWNER_KEY = 'scb-owner'; // which account the times saved on this device belong to
+const cloudAdapter = {
+    getRecords, mergeRecords, getProgress, mergeProgress, hasData: hasLocalData, setGrants,
+    clearData: () => { clearLocalData(); profile.skin = ''; saveProfile(); renderSkins(); refreshIdentity(); }, // times, skins and counters (and the worn skin)
+    getSettings: () => ({ name: G.name, color: profile.color, binds: JSON.stringify(binds), skin: G.skin }),
+    applySettings,
+    settingsAt: () => profile.at,
+    getOwner: () => { try { return localStorage.getItem(OWNER_KEY) || ''; } catch (e) { return ''; } },
+    setOwner: (uid) => { try { uid ? localStorage.setItem(OWNER_KEY, uid) : localStorage.removeItem(OWNER_KEY); } catch (e) { /* ignore */ } },
+    confirm: (m) => sure(m),
+    toast: (m) => showToast(m),
+};
+function renderAccount(status, user, detail = '') {
+    const signedIn = !!user;
+    $('account-line').textContent = signedIn ? `Signed in${user.name ? ' as ' + user.name : ''}` : 'Not signed in';
+    $('account-status').textContent = !signedIn ? 'Sign in to keep your times on every device'
+        : status === 'syncing' ? 'Syncing...' : status === 'error' ? `Could not sync (kept on this device)${detail ? ': ' + detail : ''}` : 'Synced: your times and settings are saved online';
+    $('account-sign-in').classList.toggle('hidden', signedIn);
+    $('account-out').classList.toggle('hidden', !signedIn);
+    $('account-delete').classList.toggle('hidden', !signedIn);
+}
+function initAccounts() {
+    if (!cloudConfigured()) return; // no config: no accounts, the game is as before
+    $('account-row').classList.remove('hidden');
+    cloud = createCloud({ loadBackend: () => firebaseBackend(FIREBASE_CONFIG), adapter: cloudAdapter, onStatus: renderAccount });
+    renderAccount('signed-out', null);
+    bridge.recordChanged = (key, rec) => cloud.recordChanged(key, rec);
+    bridge.progressChanged = () => cloud.progressChanged();
+    let was = false;
+    try { was = localStorage.getItem(WAS_SIGNED_IN) === '1'; } catch (e) { /* ignore */ }
+    if (was) cloud.start().catch(() => renderAccount('error', null)); // restore the session from an earlier visit
+}
 
-/** The direction currently held, for the 8-way dash lab. */
+//   Every control can be changed in the Keys menu (saved in this browser). Fixed: H hide the menu, [ ] change level,
+//   G G reset this level's best time, ` game on/off.
+const ACTIONS = [
+    { id: 'left', label: 'Move left', def: ['KeyA', 'ArrowLeft'] },
+    { id: 'right', label: 'Move right', def: ['KeyD', 'ArrowRight'] },
+    { id: 'jump', label: 'Jump', def: ['KeyW', 'ArrowUp', 'Space'] },
+    { id: 'down', label: 'Dive, slide, drop', def: ['KeyS', 'ArrowDown'] },
+    { id: 'dash', label: 'Dash', def: ['ShiftLeft', 'ShiftRight', 'KeyC', 'KeyM'] },
+    { id: 'grapple', label: 'Grapple', def: ['KeyE', 'KeyQ', 'Slash'] },
+    { id: 'grappleUp', label: 'Grapple straight up', def: ['KeyF', 'Period'] },
+    { id: 'flip', label: 'Flip dimension', def: ['Enter'] },
+    { id: 'restart', label: 'Restart', def: ['KeyR'] },
+];
+const RESERVED = /^(Backquote|KeyH|KeyG|BracketLeft|BracketRight|Escape|F\d{1,2}|Control(Left|Right)|Alt(Left|Right)|Meta(Left|Right)|CapsLock|NumLock|ContextMenu)$/;
+const BINDS_KEY = 'scb-keys';
+const MAX_KEYS = 4;
+const validCode = (c) => typeof c === 'string' && /^[A-Za-z0-9]{1,16}$/.test(c) && !RESERVED.test(c);
+/** Keys from storage or from an account, checked: anything odd is ignored (that control keeps its default). */
+function sanitizeBinds(raw) {
+    const out = Object.fromEntries(ACTIONS.map((a) => [a.id, [...a.def]]));
+    if (raw && typeof raw === 'object') {
+        for (const a of ACTIONS) {
+            const list = Array.isArray(raw[a.id]) ? [...new Set(raw[a.id].filter(validCode))].slice(0, MAX_KEYS) : [];
+            if (list.length) out[a.id] = list;
+        }
+    }
+    return out;
+}
+function loadBinds() {
+    try { return sanitizeBinds(JSON.parse(localStorage.getItem(BINDS_KEY) || 'null')); } catch (e) { return sanitizeBinds(null); } // no storage, or garbage: the defaults
+}
+const binds = loadBinds();
+let quietSettings = false; // true while settings arrive from the account (so they are not sent straight back)
+const saveBinds = () => { try { localStorage.setItem(BINDS_KEY, JSON.stringify(binds)); } catch (e) { /* storage blocked */ } if (!quietSettings) touchSettings(); };
+const held = (id) => binds[id].some((c) => keys[c]);
+const actionsOf = (code) => ACTIONS.filter((a) => binds[a.id].includes(code)).map((a) => a.id);
+const NAMES = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: 'Space', ShiftLeft: 'L Shift', ShiftRight: 'R Shift', Slash: '/', Period: '.', Comma: ',', Semicolon: ';', Quote: "'", Minus: '-', Equal: '=', Backslash: '\\', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace' };
+const keyName = (code) => NAMES[code] || String(code).replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Num ');
+/** Give a key to a control. If another control had it, it moves here (unless that was its only key). Returns a message, or ''. */
+function bindKey(id, code) {
+    const a = ACTIONS.find((x) => x.id === id);
+    if (!validCode(code)) return `${keyName(code)} can't be used for a control.`;
+    if (binds[id].includes(code)) return '';
+    const other = ACTIONS.find((x) => x.id !== id && binds[x.id].includes(code));
+    if (other && binds[other.id].length < 2) return `${keyName(code)} is the only key for "${other.label}". Give that another key first.`;
+    if (binds[id].length >= MAX_KEYS) return `"${a.label}" already has ${MAX_KEYS} keys. Remove one first.`;
+    if (other) binds[other.id] = binds[other.id].filter((c) => c !== code);
+    binds[id].push(code);
+    saveBinds();
+    return other ? `${keyName(code)} moved here from "${other.label}".` : '';
+}
+function unbindKey(id, code) {
+    if (binds[id].length < 2) return 'Each control needs at least one key.';
+    binds[id] = binds[id].filter((c) => c !== code);
+    saveBinds();
+    return '';
+}
+let capturing = null; // the control that is waiting for its next key
+function cancelCapture() { if (capturing) { capturing = null; renderKeys(); } }
+function renderKeys() {
+    el.keysList.innerHTML = '';
+    for (const a of ACTIONS) {
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-1.5 py-0.5';
+        const name = document.createElement('span');
+        name.className = 'w-[108px] shrink-0 text-[11px] text-slate-200';
+        name.textContent = a.label;
+        const chips = document.createElement('div');
+        chips.className = 'flex flex-wrap items-center gap-1 min-w-0';
+        for (const code of binds[a.id]) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.title = 'Click to remove this key';
+            chip.className = 'px-1.5 py-0.5 rounded bg-slate-700 hover:bg-rose-700 border border-slate-500 font-mono text-[10px] text-slate-100 cursor-pointer';
+            chip.textContent = keyName(code);
+            chip.addEventListener('click', () => { const m = unbindKey(a.id, code); if (m) showToast(m); renderKeys(); refreshHint(); });
+            chips.appendChild(chip);
+        }
+        const add = document.createElement('button');
+        add.type = 'button';
+        const waiting = capturing === a.id;
+        add.textContent = waiting ? 'Press a key...' : '+';
+        add.title = 'Add a key';
+        add.className = `px-1.5 py-0.5 rounded border text-[10px] font-bold cursor-pointer ${waiting ? 'bg-amber-500/30 border-amber-400 text-amber-100 animate-pulse' : 'bg-slate-800 hover:bg-slate-600 border-slate-600 text-slate-300'}`;
+        add.addEventListener('click', () => { capturing = waiting ? null : a.id; document.activeElement?.blur?.(); renderKeys(); });
+        chips.appendChild(add);
+        row.append(name, chips);
+        el.keysList.appendChild(row);
+    }
+}
+/** The one-line reminder in the menu, built from the current keys. */
+function refreshHint() {
+    const k = (id) => `<b class="text-slate-200">${keyName(binds[id][0])}</b>`;
+    el.hint.innerHTML = `${k('left')} ${k('right')} move · ${k('jump')} jump · ${k('dash')} dash · ${k('grapple')} hook · ${k('restart')} restart`
+        + `<span class="pf-only"> · ${k('flip')} flip dimension · <b class="text-slate-200">[ ]</b> change level</span> · <b class="text-slate-200">H</b> hide menu`;
+    el.respawn.title = `${el.respawn.textContent} (${keyName(binds.restart[0])})`;
+    HINT.flip = keyName(binds.flip[0]); // the in-game tip
+}
+const BLOCKED_DEFAULTS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash'];
+const UI_SELECTOR = '#game-hud, #chat-panel, #lobby-popover, #customizer-popover, #keys-popover, #levels-popover, #hud-tab, #editor-panel, #editor-layer';
+
+/** The direction currently held, for the 8-way dash. */
 const heldDirection = () => ({
-    x: (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0),
-    y: (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp || keys.Space ? 1 : 0),
+    x: (held('right') ? 1 : 0) - (held('left') ? 1 : 0),
+    y: (held('down') ? 1 : 0) - (held('jump') ? 1 : 0),
 });
 
 const isTyping = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
 
 window.addEventListener('keydown', (e) => {
+    if (capturing) { // the Keys menu is waiting for a key
+        e.preventDefault();
+        const id = capturing;
+        capturing = null;
+        if (e.code !== 'Escape') { const m = bindKey(id, e.code); if (m) showToast(m); }
+        renderKeys();
+        refreshHint();
+        return;
+    }
     if (isTyping()) return;
     const code = e.code;
     const fresh = !keys[code];
+    const acts = actionsOf(code);
+    const modifier = e.ctrlKey || e.metaKey || e.altKey;
 
     if (code === 'Backquote') { e.preventDefault(); toggleGame(); return; }
     if (!G.active) return;
-    if (BLOCKED_DEFAULTS.includes(code) || (code === 'Tab' && isPlatformer())) e.preventDefault();
+    if (!modifier && (acts.length || BLOCKED_DEFAULTS.includes(code))) e.preventDefault();
     if (code === 'KeyH' && fresh) setMenuHidden(!isMenuHidden());
     if (EDIT.on) { // the level editor owns the keyboard
         editorKey(e);
         return;
     }
+    if (modifier) return; // browser shortcuts (Ctrl+R reloads the page) are left alone
+    if (acts.length && document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.(); // a focused button would also react to Enter or Space
 
     if (fresh && isPlatformer()) { // change level, reset this level's best time (press G twice)
         if (code === 'BracketRight') showToast(`Level: ${nextMap(1)}`);
         if (code === 'BracketLeft') showToast(`Level: ${nextMap(-1)}`);
         if (code === 'KeyG') confirmResetRecord();
     }
+    if (fresh && acts.includes('restart')) { respawn(); keys[code] = true; return; } // works during the countdown too
     const canAct = !inCountdown(); // nothing moves during the 2, 1, GO countdown
-    if (fresh && canAct && code in lastTap) {
-        const now = performance.now();
-        if (now - lastTap[code] < 230) triggerDash(local, code === 'KeyA' || code === 'ArrowLeft' ? -1 : 1);
-        lastTap[code] = now;
-    }
     if (fresh && canAct && !local.frozen) {
-        if (JUMP.includes(code)) { local.jumpBufferTimer = JUMP_BUFFER_MAX; handleJump(local); }
-        if (DOWN.includes(code)) fastFall(local);
-        if (GRAPPLE.includes(code)) grappleAction(local);
-        if (GRAPPLE_UP.includes(code)) toggleGrapple(local, true);
-        if (DASH.includes(code)) triggerDash(local, local.facing, heldDirection());
-        if (code === 'Tab') flipDimension(); // swap dimensions (only does something on maps that have them)
+        if (acts.includes('jump')) { local.jumpBufferTimer = JUMP_BUFFER_MAX; handleJump(local); }
+        if (acts.includes('down')) fastFall(local);
+        if (acts.includes('grapple')) grappleAction(local);
+        if (acts.includes('grappleUp')) toggleGrapple(local, true);
+        if (acts.includes('dash')) triggerDash(local, local.facing, heldDirection());
+        if (acts.includes('flip')) flipDimension(); // swap dimensions (only does something on maps that have them)
     }
     keys[code] = true;
 });
@@ -452,16 +664,11 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
     keys[e.code] = false;
     // Releasing jump early cuts the rise for short hops.
-    if (JUMP.includes(e.code) && local.vy < -190 && !local.grapple.active) local.vy *= 0.56;
+    if (binds.jump.includes(e.code) && local.vy < -190 && !local.grapple.active) local.vy *= 0.56;
 });
 
 const IDLE = { left: false, right: false, up: false, down: false };
-const playerInput = () => ({
-    left: !!(keys.KeyA || keys.ArrowLeft),
-    right: !!(keys.KeyD || keys.ArrowRight),
-    up: !!(keys.KeyW || keys.ArrowUp || keys.Space),
-    down: !!(keys.KeyS || keys.ArrowDown),
-});
+const playerInput = () => ({ left: held('left'), right: held('right'), up: held('jump'), down: held('down') });
 
 // ===========================================================================
 // LIFECYCLE, ROOMS, FRAME LOOP
@@ -499,13 +706,64 @@ function onLayoutChange() {
 
 function refreshIdentity() {
     const p = palette();
-    Object.assign(local, { id: G.playerId, bodyColor: p.body, scarfColor: p.scarf, hatColor: p.hat });
+    Object.assign(local, { id: G.playerId, bodyColor: p.body, scarfColor: p.scarf, hatColor: p.hat, skin: G.skin });
     applyPaletteUi();
     renderSwatches(pickColor);
     pushState();
     if (G.active) presence();
 }
-function pickColor(i) { G.paletteIndex = i; refreshIdentity(); }
+function pickColor(i) { G.paletteIndex = i; profile.color = i; touchSettings(); refreshIdentity(); renderSkins(); }
+// --- skins (the Style menu) ------------------------------------------------------------------------------
+// Each skin is a picture of it on a small canvas that keeps moving while the menu is open. Earned skins can be
+// worn; the rest show how to earn them and how far along you are. (Developer mode can try them all.)
+let skinCanvases = [];
+let skinTimer = 0;
+function drawSkinPictures() { for (const { id, canvas, locked } of skinCanvases) drawSkinPreview(canvas.getContext('2d'), id, canvas.width, canvas.height, locked ? 2.2 : 2.4); }
+function stopSkinAnim() { clearInterval(skinTimer); skinTimer = 0; }
+function renderSkins() {
+    const grid = $('skin-grid');
+    grid.innerHTML = '';
+    skinCanvases = [];
+    const worn = G.skin;
+    let owned = 0;
+    const shown = SKINS.filter((s) => !s.devOnly || canWearSkin(s.id)); // a dev-only skin is only listed for the account it was granted to
+    for (const sk of [{ id: '', name: 'Regular', how: 'Your own color' }, ...shown]) {
+        const mine = sk.id === '' || ownsSkin(sk.id);
+        const wearable = sk.id === '' || canWearSkin(sk.id);
+        if (sk.id && mine && !sk.devOnly) owned++;
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        const selected = worn === sk.id;
+        cell.className = `rounded-xl border p-1.5 flex flex-col items-center gap-0.5 text-center transition ${selected ? 'border-amber-400 bg-amber-500/10' : wearable ? 'border-slate-600 hover:border-slate-400 bg-slate-800/60 cursor-pointer' : 'border-slate-700 bg-slate-900/50 cursor-default'}`;
+        const canvas = document.createElement('canvas');
+        canvas.width = 44; canvas.height = 56;
+        canvas.className = wearable ? '' : 'opacity-40';
+        skinCanvases.push({ id: sk.id, canvas, locked: !wearable });
+        const name = document.createElement('div');
+        name.className = 'text-[10px] font-bold text-slate-100 leading-tight';
+        name.textContent = sk.name;
+        const note = document.createElement('div');
+        note.className = `text-[9px] leading-tight ${selected ? 'text-amber-300 font-bold' : wearable ? 'text-slate-400' : 'text-slate-500'}`;
+        const prog = sk.id && !mine ? skinProgress(sk.id) : '';
+        note.textContent = selected ? 'Wearing' : sk.devOnly ? 'Tap to wear' : mine ? 'Tap to wear' : wearable ? 'Dev preview' : `${sk.how}${prog ? ' (' + prog + ')' : ''}`;
+        if (!mine && sk.id) cell.title = `Locked: ${sk.how}`;
+        cell.append(canvas, name, note);
+        if (wearable) cell.addEventListener('click', () => { if (setSkin(sk.id)) { touchSettings(); refreshIdentity(); renderSkins(); } });
+        grid.appendChild(cell);
+    }
+    $('skin-count').textContent = `${owned} of ${SKINS.filter((s) => !s.devOnly).length} earned`;
+    drawSkinPictures();
+}
+bridge.grantsChanged = () => { // the account's granted skins arrived (or were taken away by signing out)
+    if (!G.skin && profile.skin && setSkin(profile.skin)) { /* a granted skin you were wearing is back */ }
+    refreshIdentity();
+    renderSkins();
+};
+bridge.unlocked = (id) => {
+    showToast(`New skin: ${SKIN_BY_ID[id].name}! Open Style to wear it.`);
+    $('style-new').classList.remove('hidden');
+    renderSkins();
+};
 
 function setBot(enabled, automatic = false) {
     G.botEnabled = enabled;
@@ -621,6 +879,7 @@ const toggleGame = () => (G.active ? stopGame() : startGame());
 
 // --- network messages --------------------------------------------------------
 function sendChat(text) {
+    if (isPlatformer()) return;
     const clean = String(text).trim().slice(0, 120);
     if (!clean) return;
     const msg = { type: 'chat', room: roomKey(), senderId: G.playerId, senderName: playerName(), text: clean, sentAt: Date.now() };
@@ -665,7 +924,7 @@ function handleMessage(msg) {
             if (mine && msg.targetId === G.playerId) thawLocal();
             break;
         case 'chat':
-            if (mine && msg.senderId !== G.playerId) addChatMessage(msg);
+            if (mine && msg.senderId !== G.playerId && !isPlatformer()) addChatMessage(msg);
             break;
         case 'leave':
             if (mine) { G.remotes.delete(msg.id); updatePlayerCount(); updateHud(); }
@@ -719,8 +978,10 @@ const ED = {
     layer: $('editor-layer'), panel: $('editor-panel'), readout: $('editor-readout'), name: $('editor-name'),
     snap: $('editor-snap'), dim: $('editor-dim'), selLabel: $('editor-sel-label'), file: $('editor-file'),
     x: $('ed-x'), y: $('ed-y'), w: $('ed-w'), h: $('ed-h'),
-    textRow: $('ed-text-row'), text: $('ed-text'), size: $('ed-size'), nowjRow: $('ed-nowj-row'), nowj: $('ed-nowj'), nogr: $('ed-nogr'),
+    textRow: $('ed-text-row'), text: $('ed-text'), size: $('ed-size'), nowjRow: $('ed-nowj-row'), nowj: $('ed-nowj'), nogr: $('ed-nogr'), phaseExit: $('ed-phase-exit'),
     boostRow: $('ed-boost-row'), boostDir: $('ed-boost-dir'), boostPower: $('ed-boost-power'),
+    flagRow: $('ed-flag-row'), flagType: $('ed-flag-type'), flagKeyWrap: $('ed-flag-key-wrap'), flagKey: $('ed-flag-key'),
+    keyRow: $('ed-key-row'), key: $('ed-key'),
 };
 let placedText = false; // a text was just placed: put the cursor in its box when the click ends
 /** Nothing selected: the boost boxes set what the next boost you place gets. */
@@ -777,12 +1038,27 @@ function refreshEditorUi() {
     ED.nowjRow.classList.toggle('hidden', !cardItems.length);
     ED.nowj.checked = cardItems.length > 0 && cardItems.every((s) => s.item.noWallJump);
     ED.nogr.checked = cardItems.length > 0 && cardItems.every((s) => s.item.noGrapple);
+    const exits = [...new Set(cardItems.map((s) => s.item.phaseExit || ''))];
+    ED.phaseExit.value = exits.length === 1 ? exits[0] : '';
     // Boosts: shown for selected boosts, and with the Boost tool (the values the next one gets)
     const boostItems = items.filter((s) => s.kind === 'boosts');
     ED.boostRow.classList.toggle('hidden', !boostItems.length && EDIT.tool !== 'boost');
     const b = boostItems.at(-1)?.item;
     ED.boostDir.value = String(b ? b.dir : EDIT.boostDir);
     if (document.activeElement !== ED.boostPower) ED.boostPower.value = String(b ? b.power : EDIT.boostPower);
+    // Flags: their type (and key, for trigger flags). Shown for selected flags and with the Flag tool.
+    const flagItems = items.filter((s) => s.kind === 'flags');
+    ED.flagRow.classList.toggle('hidden', !flagItems.length && EDIT.tool !== 'flag');
+    const f = flagItems.at(-1)?.item;
+    const type = f ? f.type || 'order' : EDIT.flagType;
+    ED.flagType.value = type;
+    ED.flagKeyWrap.classList.toggle('hidden', type !== 'trigger');
+    if (document.activeElement !== ED.flagKey) ED.flagKey.value = String(f?.key ?? EDIT.flagKey);
+    // Objects: the trigger key that makes them appear (empty = always there)
+    const rectItems = items.filter((s) => ['cards', 'ledges', 'springs', 'boosts', 'blockers'].includes(s.kind));
+    ED.keyRow.classList.toggle('hidden', !rectItems.length);
+    const keys = [...new Set(rectItems.map((s) => s.item.key || 0))];
+    if (document.activeElement !== ED.key) ED.key.value = keys.length === 1 && keys[0] ? String(keys[0]) : '';
 }
 
 /** Editor keys: Delete, Esc, Ctrl+C / X / V / D / A, and the arrow keys. */
@@ -819,19 +1095,23 @@ function downloadLevel() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast(`Saved ${a.download}`);
+    mapMade(); // a saved map with a card and a flag earns the Architect skin
 }
 
-/** The maps in the maps folder, in the order listed in maps/index.json. */
+/** Map and ghost files: always ask the server whether there is a newer copy, so an edited map shows up on a normal reload. */
+const FRESH = { cache: 'no-cache' };
+/** The maps in the maps folder, in the order listed in maps/1-index.json (maps/index.json also works). */
 async function loadBuiltinMaps() {
     try {
-        const res = await fetch('maps/index.json');
+        let res = await fetch('maps/1-index.json', FRESH);
+        if (!res.ok) res = await fetch('maps/index.json', FRESH); // the older name
         if (!res.ok) return;
         const names = await res.json();
         const maps = [];
         for (const file of (Array.isArray(names) ? names : []).slice(0, 50)) {
             if (typeof file !== 'string' || !/^[\w .\-]+\.json$/.test(file)) continue; // plain file names only
             try {
-                const r = await fetch(`maps/${encodeURIComponent(file)}`);
+                const r = await fetch(`maps/${encodeURIComponent(file)}`, FRESH);
                 if (r.ok) maps.push(await r.json());
             } catch (e) { /* skip that file */ }
         }
@@ -839,6 +1119,34 @@ async function loadBuiltinMaps() {
     } catch (e) { /* opened as a plain file or offline: the built-in first map stays */ }
 }
 
+/** The dev ghosts in the dev-ghosts folder, listed in dev-ghosts/1-index.json (dev-ghosts/index.json also works). */
+async function loadDevGhosts() {
+    try {
+        let res = await fetch('dev-ghosts/1-index.json', FRESH);
+        if (!res.ok) res = await fetch('dev-ghosts/index.json', FRESH); // the older name
+        if (!res.ok) return;
+        const names = await res.json();
+        const list = [];
+        for (const file of (Array.isArray(names) ? names : []).slice(0, 200)) {
+            if (typeof file !== 'string' || !/^[\w .\-]+\.json$/.test(file)) continue; // plain file names only
+            try {
+                const r = await fetch(`dev-ghosts/${encodeURIComponent(file)}`, FRESH);
+                if (r.ok) list.push(await r.json());
+            } catch (e) { /* skip that file */ }
+        }
+        setDevGhosts(list);
+    } catch (e) { /* no dev ghosts: no medals */ }
+}
+/** Developer mode: download a new dev ghost file. */
+function saveGhostFile(data, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 /** Load a level from text (a file or a link). Everything is checked first. */
 function applyLevelText(text) {
     let data = null;
@@ -897,22 +1205,50 @@ on('chat-form', 'submit', (e) => {
 });
 on('chat-input', 'keydown', (e) => { if (e.key === 'Escape') toggleChat(false); });
 
-// Rooms and server type
-onEnter('room-code-input', () => { switchRoom(G.mode, el.room.value); el.room.blur(); });
-on('mode-select', 'change', () => { switchRoom(el.mode.value, G.room); el.mode.blur(); });
+// The lobby: every server, and adding one (a name and a type)
+let newMode = G.mode;
+function renderModeChips() {
+    const box = $('new-room-modes');
+    box.innerHTML = '';
+    for (const [id, m] of Object.entries(MODES)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = m.label;
+        b.className = `px-2 py-0.5 rounded-full border text-[10px] font-bold cursor-pointer ${id === newMode ? 'bg-amber-500/30 border-amber-400 text-amber-100' : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-300'}`;
+        b.addEventListener('click', () => { newMode = id; renderModeChips(); });
+        box.appendChild(b);
+    }
+}
 on('toggle-lobby-btn', 'click', () => {
     if (!togglePopover('lobby')) return;
+    newMode = G.mode;
+    renderModeChips();
     presence();
     refreshLobbyUi();
 });
+on('account-sign-in', 'click', () => cloud?.signIn());
+on('account-out', 'click', () => cloud?.signOut());
+on('account-delete', 'click', () => cloud?.deleteAccount());
+on('keys-btn', 'click', () => { if (togglePopover('keys')) renderKeys(); });
+on('close-keys-btn', 'click', closePopovers);
+on('keys-reset-btn', 'click', () => {
+    for (const a of ACTIONS) binds[a.id] = [...a.def];
+    saveBinds();
+    capturing = null;
+    renderKeys();
+    refreshHint();
+    showToast('Keys reset to the defaults');
+});
 on('close-lobby-btn', 'click', closePopovers);
 on('editor-btn', 'click', openEditor);
+$('grind-check').checked = PF.grind;
+on('grind-check', 'change', (e) => { setGrind(e.target.checked); e.target.blur(); showToast(e.target.checked ? 'Grind on: finishing restarts this level' : 'Grind off: finishing moves on to the next level'); });
 on('levels-btn', 'click', () => { if (togglePopover('levels')) renderLevels(); });
 on('close-levels-btn', 'click', closePopovers);
 const createRoom = () => {
     const name = $('new-room-input').value.trim();
-    if (!name) return;
-    switchRoom($('new-room-mode').value, name);
+    if (!name) { showToast('Type a name for the new server'); return; }
+    switchRoom(newMode, name);
     $('new-room-input').value = '';
     closePopovers();
 };
@@ -958,6 +1294,10 @@ on('ed-size', 'change', () => { updateSelected({ size: ED.size.value }); refresh
 on('ed-nowj', 'change', () => { updateSelected({ noWallJump: ED.nowj.checked }); refreshEditorUi(); });
 on('ed-boost-dir', 'change', () => { updateSelected({ dir: ED.boostDir.value }) || setBoostDefaults(); refreshEditorUi(); });
 on('ed-boost-power', 'change', () => { updateSelected({ power: ED.boostPower.value }) || setBoostDefaults(); refreshEditorUi(); });
+on('ed-flag-type', 'change', () => { EDIT.flagType = ED.flagType.value; updateSelected({ flagType: ED.flagType.value }); refreshEditorUi(); });
+on('ed-flag-key', 'change', () => { EDIT.flagKey = Math.max(1, Math.min(99, Math.round(Number(ED.flagKey.value)) || 1)); updateSelected({ flagKey: EDIT.flagKey }); refreshEditorUi(); });
+on('ed-key', 'change', () => { updateSelected({ key: ED.key.value || 0 }); refreshEditorUi(); });
+on('ed-phase-exit', 'change', () => { updateSelected({ phaseExit: ED.phaseExit.value }); refreshEditorUi(); });
 on('ed-nogr', 'change', () => { updateSelected({ noGrapple: ED.nogr.checked }); refreshEditorUi(); });
 on('editor-dim', 'change', () => { EDIT.dim = ED.dim.value; updateSelected({ dim: ED.dim.value }); refreshEditorUi(); });
 for (const k of ['x', 'y', 'w', 'h']) on(`ed-${k}`, 'change', () => { updateSelected({ [k]: ED[k].value }); refreshEditorUi(); });
@@ -981,13 +1321,18 @@ on('editor-clear-btn', 'click', () => { if (sure('Delete everything on this map?
 // Customizer
 on('toggle-customizer-btn', 'click', () => {
     if (!togglePopover('customizer')) return;
+    $('style-new').classList.add('hidden');
+    renderSkins();
+    stopSkinAnim();
+    skinTimer = setInterval(drawSkinPictures, 110);
     el.nameInput.value = G.name;
     renderSwatches(pickColor);
     el.nameInput.focus();
 });
 on('close-customizer-btn', 'click', closePopovers);
 const saveName = () => {
-    G.name = el.nameInput.value.trim().slice(0, 14);
+    G.name = cleanName(el.nameInput.value);
+    touchSettings();
     refreshIdentity();
     closePopovers();
     showToast(`Updated runner name: ${playerName()}`);
@@ -1003,12 +1348,15 @@ window.addEventListener('load', () => {
     onLayoutChange();
     setupDevUi(); // before applyModeUi so a dev-only mode can be shown in the selector
     refreshIdentity();
+    refreshHint();
+    renderSkins();
+    initAccounts();
     applyModeUi();
     setBotUi(true);
     setBotLevel(G.botLevel);
     setBotRoleUi();
     setNetStatus('idle', 'Cross-device WebSocket & WebRTC ready');
-    loadBuiltinMaps().then(() => {
+    loadBuiltinMaps().then(loadDevGhosts).then(() => {
         const mapLink = new URLSearchParams(location.search).get('map'); // ?map=maps/mine.json loads a level file
         if (mapLink) loadMapFromUrl(mapLink);
     });
@@ -1021,6 +1369,7 @@ bridge.toast = showToast;
 bridge.updateHud = updateHud;
 bridge.respawn = respawn;
 bridge.mapChanged = renderLevels;
+bridge.saveGhost = saveGhostFile;
 hooks.message = handleMessage;
 hooks.status = setNetStatus;
 hooks.lobby = refreshLobbyUi;

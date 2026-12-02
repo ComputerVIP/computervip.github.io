@@ -1,0 +1,47 @@
+rules_version = '2';
+// Paste this into Firebase console > Firestore Database > Rules, then Publish.
+// Each signed-in player can read, write and delete only their own data, and only data of the shape the game writes.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Skins the project owner grants to an account (for example the Dev Devil). A player can read their own grant;
+    // nobody can write it from the game. Only the project owner can, in the Firebase console, where rules do not apply.
+    // Document id = the account's user id (Authentication > Users); field "skins" = a list such as ["devil"].
+    match /grants/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'color', 'binds', 'skin', 'at'])
+        && (!('skin' in request.resource.data) || (request.resource.data.skin is string && request.resource.data.skin.size() <= 20))
+        && request.resource.data.name is string && request.resource.data.name.size() <= 14
+        && request.resource.data.color is int && request.resource.data.color >= -1 && request.resource.data.color < 64
+        && request.resource.data.binds is string && request.resource.data.binds.size() <= 2000
+        && request.resource.data.at is number;
+
+      // Unlocked skins and counters (one document, called main)
+      match /progress/{doc} {
+        allow read, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && doc == 'main'
+          && request.resource.data.keys().hasOnly(['unlocks', 'stats', 'at'])
+          && request.resource.data.unlocks is list && request.resource.data.unlocks.size() <= 30
+          && request.resource.data.stats is map
+          && request.resource.data.at is number;
+      }
+
+      match /records/{key} {
+        allow read, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && key.matches('[a-z0-9]{1,10}\\.[0-9]{1,6}')
+          && request.resource.data.keys().hasOnly(['best', 's', 'g', 'at'])
+          && request.resource.data.best is number && request.resource.data.best > 0.2 && request.resource.data.best < 3600
+          && request.resource.data.g is string && request.resource.data.g.size() < 150000
+          && request.resource.data.s in [0, 1]
+          && request.resource.data.at is number;
+      }
+    }
+  }
+}
