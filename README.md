@@ -152,7 +152,7 @@ The `dev-ghosts` folder holds the developer's best run on each level, one file p
 
 ### Maps
 
-The maps live in the `maps` folder, and `maps/1-index.json` lists them **in play order**:
+The maps live in the `maps` folder, grouped into **worlds**: one folder per world (`tutorial`, `bot`, `warp`, `grapple`). `maps/worlds.json` lists the worlds in order, and each world folder has a `1-index.json` listing its maps **in play order**. The worlds play one after another, and the Levels box shows a heading for each. The Tutorial world:
 
 | # | Map | What it is |
 |---|---|---|
@@ -164,7 +164,7 @@ The maps live in the `maps` folder, and `maps/1-index.json` lists them **in play
 
 - Pick a level from **Levels**, or press `]` for the next one and `[` for the previous one (also during the countdown). After the last level it wraps to the first.
 - **Finishing a level moves you on to the next one** after 3 seconds. On your own map it starts that map again. Tick **Grind** (next to **Levels** in the menu) to loop the level you are on instead, to keep going for a faster time. It is remembered by the browser.
-- **To add a map:** save it from the level editor, put the file in `maps`, and add its file name to `maps/1-index.json`. To change the order, reorder that list.
+- **To add a map:** save it from the level editor, put the file in a world folder (for example `maps/warp`), and add its file name to that folder's `1-index.json`. To change the order, reorder that list. To add a world, make a new folder with its own `1-index.json` and add `{ "folder": "name", "name": "Title" }` to `maps/worlds.json`. A world with an empty list shows as "no levels yet".
 - Editing a built-in map makes it **your own map**. It is remembered by the browser and stays in the Levels list as "Your map". Its best time is saved too, but it isn't part of the campaign. The files in `maps` are never changed by the game.
 - The maps are loaded when the page opens, so they need the site to be served (GitHub Pages, or `python -m http.server`). If they can't be loaded you still get the first map, built into `engine.js`.
 
@@ -333,7 +333,7 @@ With accounts, a player signs in with Google and their **best times, ghosts, ski
 | `firebase-config.js` | Your Firebase project settings. Leave `null` to keep accounts off |
 | `firestore.rules` | The database rules to paste into the Firebase console (not used by the site itself) |
 | `app.js` | Menus (including the Levels screen, the Lobby and the Keys menu), chat, keyboard and key bindings, the fake dashboard, start/stop, the editor toolbar |
-| `maps/` | The Platformer maps (`.json`) and `1-index.json`, which lists them in play order (named so it sorts first) |
+| `maps/` | `worlds.json`, and one folder per world with its maps (`.json`) and a `1-index.json` that lists them in play order |
 | `dev-ghosts/` | The dev ghost files and `1-index.json`, which lists them (see "Dev ghosts and medals") |
 
 The old version with Fight mode and the follow camera is saved in `fight-version/`, for anyone who wants to build on it. It is a full copy of the site: put its files together in one folder to run it.
@@ -347,7 +347,7 @@ The old version with Fight mode and the follow camera is saved in `fight-version
 | Hot Potato fuse, Freeze Tag auto-thaw | `POTATO_FUSE`, `FROZEN_AUTO_THAW` in `engine.js` |
 | Solid cards or one-way cards (Tag) | `SOLID_CARDS` in `engine.js` |
 | Slide speed, duration and stacking | `SLIDE` in `engine.js` |
-| The map order | `maps/1-index.json` |
+| The map order | each world's `1-index.json`, and `maps/worlds.json` for the worlds |
 | Medal times (how much slower than the dev time) | `MEDALS` in `engine.js` |
 | Slide stacking strength | `SLIDE_STACK_MUL`, `SLIDE_STACK_ADD`, `SLIDE_CAP_STEP`, `SLIDE_CAP_MAX` in `DEFAULTS` |
 | Dashes after leaving the ground, coin respawn time | `DASH_LIMIT` (3), `COIN_RESPAWN` (2.5s) in `engine.js` |

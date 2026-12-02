@@ -1,0 +1,26 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Spring Cleaning",
+  "size": [1440, 810],
+  "spawn": {"x":60,"y":810},
+  "cards": [
+    {"x":460,"y":620,"w":240,"h":30,"dim":"both"},
+    {"x":840,"y":360,"w":180,"h":30,"dim":"both"},
+    {"x":1200,"y":120,"w":240,"h":30,"dim":"both"}
+  ],
+  "ledges": [],
+  "springs": [
+    {"x":210,"y":796,"w":110,"h":14,"dim":"both"},
+    {"x":600,"y":606,"w":90,"h":14,"dim":"both"},
+    {"x":920,"y":346,"w":90,"h":14,"dim":"both"}
+  ],
+  "boosts": [],
+  "flags": [
+    {"x":1380,"y":120}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":40,"y":700,"text":"Springs throw you higher than any jump","size":18}
+  ]
+}

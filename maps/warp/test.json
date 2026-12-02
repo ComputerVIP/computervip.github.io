@@ -1,0 +1,24 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Test",
+  "size": [1440, 810],
+  "spawn": {"x":620,"y":520},
+  "cards": [
+    {"x":610,"y":460,"w":230,"h":110,"dim":"b"},
+    {"x":530,"y":570,"w":520,"h":70,"dim":"both"},
+    {"x":980,"y":460,"w":70,"h":180,"dim":"both"}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [
+    {"x":610,"y":460,"w":225,"h":110,"dim":"both","dir":0,"power":2000}
+  ],
+  "blockers": [],
+  "flags": [
+    {"x":950,"y":570},
+    {"x":550,"y":570}
+  ],
+  "pickups": [],
+  "texts": []
+}

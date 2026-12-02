@@ -1,0 +1,25 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Shift Happens",
+  "size": [1440, 810],
+  "spawn": {"x":60,"y":810},
+  "cards": [
+    {"x":460,"y":0,"w":40,"h":810,"dim":"a"},
+    {"x":560,"y":690,"w":130,"h":24,"dim":"b"},
+    {"x":720,"y":570,"w":130,"h":24,"dim":"b"},
+    {"x":880,"y":450,"w":130,"h":24,"dim":"b"},
+    {"x":1040,"y":330,"w":140,"h":24,"dim":"both"},
+    {"x":1200,"y":0,"w":40,"h":810,"dim":"b"}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "flags": [
+    {"x":1340,"y":810}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":40,"y":700,"text":"Flip the world to walk through the wall, then flip back","size":18}
+  ]
+}

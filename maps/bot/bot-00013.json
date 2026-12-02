@@ -1,0 +1,28 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Drop Zone",
+  "size": [1440, 810],
+  "spawn": {"x":100,"y":150},
+  "cards": [
+    {"x":0,"y":150,"w":220,"h":30,"dim":"both"},
+    {"x":1000,"y":500,"w":440,"h":310,"dim":"both"}
+  ],
+  "ledges": [
+    {"x":300,"y":260,"w":160,"h":12,"dim":"both"},
+    {"x":120,"y":400,"w":160,"h":12,"dim":"both"},
+    {"x":320,"y":540,"w":160,"h":12,"dim":"both"},
+    {"x":140,"y":680,"w":160,"h":12,"dim":"both"}
+  ],
+  "springs": [
+    {"x":830,"y":796,"w":120,"h":14,"dim":"both"}
+  ],
+  "boosts": [],
+  "flags": [
+    {"x":1380,"y":500}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":260,"y":90,"text":"Drop through the ledges (hold S), then spring over the wall","size":18}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Gas",
+  "size": [1440, 810],
+  "spawn": {"x":620,"y":570},
+  "cards": [
+    {"x":490,"y":220,"w":200,"h":350,"dim":"both","phaseExit":"up","key":1,"noWallJump":true,"noGrapple":true},
+    {"x":490,"y":570,"w":260,"h":50,"dim":"both"},
+    {"x":490,"y":130,"w":290,"h":90,"dim":"a","phaseExit":"right","noWallJump":true,"noGrapple":true}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "blockers": [],
+  "flags": [
+    {"x":700,"y":570,"type":"trigger","key":1},
+    {"x":790,"y":230}
+  ],
+  "pickups": [],
+  "texts": []
+}

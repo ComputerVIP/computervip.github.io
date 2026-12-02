@@ -1,0 +1,31 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Trigger Happy",
+  "size": [1440, 810],
+  "spawn": {"x":60,"y":810},
+  "cards": [
+    {"x":560,"y":220,"w":40,"h":590,"dim":"both"},
+    {"x":200,"y":700,"w":110,"h":24,"dim":"both","key":1},
+    {"x":60,"y":590,"w":110,"h":24,"dim":"both","key":1},
+    {"x":200,"y":480,"w":110,"h":24,"dim":"both","key":1},
+    {"x":60,"y":370,"w":110,"h":24,"dim":"both","key":1},
+    {"x":200,"y":260,"w":110,"h":24,"dim":"both","key":1},
+    {"x":330,"y":150,"w":470,"h":24,"dim":"both","key":1},
+    {"x":840,"y":250,"w":200,"h":24,"dim":"both","key":2},
+    {"x":1080,"y":350,"w":200,"h":24,"dim":"both","key":2},
+    {"x":1240,"y":480,"w":200,"h":24,"dim":"both","key":2}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "flags": [
+    {"x":100,"y":810,"type":"trigger","key":1},
+    {"x":760,"y":150,"type":"trigger","key":2},
+    {"x":1380,"y":480}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":40,"y":740,"text":"Blue flags make things appear. Find both","size":18}
+  ]
+}

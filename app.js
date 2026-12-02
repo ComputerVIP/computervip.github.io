@@ -353,11 +353,23 @@ function renderLevels() {
         if (mi.next && (mi.next.id !== 'dev' || mi.seeDev)) s += `  next ${mi.next.icon} ${fmtTime(mi.next.time)}`;
         return s;
     };
-    c.rows.forEach((row, i) => addRow(
-        `${i + 1}. ${row.name}`, (row.best !== null ? `Best ${fmtTime(row.best)}` : 'No time yet') + medalNote(MAPS.list[i].level, row.best), row.best !== null, MAPS.index === i, 'Play',
-        () => selectMap(i),
-        row.best !== null ? () => { if (sure(`Forget your best time for ${row.name}?`)) { resetRecord(MAPS.list[i].level); renderLevels(); } } : null,
-    ));
+    for (const w of MAPS.worlds) { // a heading for each world, then its levels
+        const rows = c.rows.slice(w.start, w.start + w.count);
+        const head = document.createElement('div');
+        head.className = 'flex items-center justify-between pt-1 text-[10px] font-bold uppercase tracking-wide text-slate-400';
+        head.innerHTML = '<span></span><span class="font-mono normal-case text-slate-500"></span>';
+        head.firstChild.textContent = w.name;
+        head.lastChild.textContent = w.count ? `${rows.filter((r) => r.best !== null).length}/${w.count}` : 'no levels yet';
+        el.levelList.appendChild(head);
+        rows.forEach((row, k) => {
+            const i = w.start + k;
+            addRow(
+                `${k + 1}. ${row.name}`, (row.best !== null ? `Best ${fmtTime(row.best)}` : 'No time yet') + medalNote(MAPS.list[i].level, row.best), row.best !== null, MAPS.index === i, 'Play',
+                () => selectMap(i),
+                row.best !== null ? () => { if (sure(`Forget your best time for ${row.name}?`)) { resetRecord(MAPS.list[i].level); renderLevels(); } } : null,
+            );
+        });
+    }
     if (MAPS.index === -1 || hasSavedMap()) {
         const mineBest = MAPS.index === -1 ? bestTimeOf(LEVEL.data) : null;
         addRow(`Your map: ${MAPS.index === -1 ? LEVEL.data.name : 'saved'}`, mineBest !== null ? `Best ${fmtTime(mineBest)}` : 'Made in the level editor or loaded from a file', mineBest !== null, MAPS.index === -1, 'Play', () => useSavedMap(), null);
@@ -1101,22 +1113,40 @@ function downloadLevel() {
 
 /** Map and ghost files: always ask the server whether there is a newer copy, so an edited map shows up on a normal reload. */
 const FRESH = { cache: 'no-cache' };
-/** The maps in the maps folder, in the order listed in maps/1-index.json (maps/index.json also works). */
+/** The maps in the maps folder. maps/worlds.json lists the worlds in order ([{ "folder": "tutorial", "name": "Tutorial" }, ...]),
+ *  and each world's folder has its own 1-index.json (index.json also works) listing its level files in play order.
+ *  Without worlds.json, the maps folder's own 1-index.json is read as a single world (the older layout). */
 async function loadBuiltinMaps() {
-    try {
-        let res = await fetch('maps/1-index.json', FRESH);
-        if (!res.ok) res = await fetch('maps/index.json', FRESH); // the older name
-        if (!res.ok) return;
-        const names = await res.json();
+    const getJson = async (...paths) => {
+        for (const path of paths) { const r = await fetch(path, FRESH); if (r.ok) return r.json(); }
+        return null;
+    };
+    const loadList = async (dir, names) => {
         const maps = [];
         for (const file of (Array.isArray(names) ? names : []).slice(0, 50)) {
             if (typeof file !== 'string' || !/^[\w .\-]+\.json$/.test(file)) continue; // plain file names only
             try {
-                const r = await fetch(`maps/${encodeURIComponent(file)}`, FRESH);
+                const r = await fetch(`${dir}/${encodeURIComponent(file)}`, FRESH);
                 if (r.ok) maps.push(await r.json());
             } catch (e) { /* skip that file */ }
         }
-        setBuiltinMaps(maps);
+        return maps;
+    };
+    try {
+        const worlds = [];
+        const listed = await getJson('maps/worlds.json').catch(() => null);
+        if (Array.isArray(listed)) {
+            for (const w of listed.slice(0, 12)) {
+                if (typeof w?.folder !== 'string' || !/^[\w\-]+$/.test(w.folder)) continue; // a plain folder name only
+                const dir = `maps/${w.folder}`;
+                const names = await getJson(`${dir}/1-index.json`, `${dir}/index.json`).catch(() => null);
+                worlds.push({ name: String(w.name || w.folder), maps: await loadList(dir, names) });
+            }
+        } else {
+            const names = await getJson('maps/1-index.json', 'maps/index.json');
+            if (names) worlds.push({ name: 'Maps', maps: await loadList('maps', names) });
+        }
+        setBuiltinMaps(worlds);
     } catch (e) { /* opened as a plain file or offline: the built-in first map stays */ }
 }
 

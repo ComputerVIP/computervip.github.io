@@ -1,0 +1,30 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Some Assembly Required",
+  "size": [1440, 810],
+  "spawn": {"x":700,"y":810},
+  "cards": [
+    {"x":820,"y":720,"w":110,"h":24,"dim":"both","key":1},
+    {"x":980,"y":630,"w":110,"h":24,"dim":"both","key":1},
+    {"x":1140,"y":540,"w":110,"h":24,"dim":"both","key":1},
+    {"x":1300,"y":450,"w":140,"h":24,"dim":"both","noGrapple":true,"key":1},
+    {"x":510,"y":720,"w":110,"h":24,"dim":"both","key":1},
+    {"x":350,"y":630,"w":110,"h":24,"dim":"both","key":1},
+    {"x":190,"y":540,"w":110,"h":24,"dim":"both","key":1},
+    {"x":0,"y":450,"w":140,"h":24,"dim":"both","noGrapple":true,"key":1}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "blockers": [],
+  "flags": [
+    {"x":720,"y":810,"type":"trigger","key":1},
+    {"x":1380,"y":450,"type":"any"},
+    {"x":60,"y":450,"type":"any"}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":560,"y":600,"text":"Blue flag: stairs appear. Either star wins","size":18}
+  ]
+}

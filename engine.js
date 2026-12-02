@@ -2114,7 +2114,7 @@ function loadSavedLevel() {
 export const LEVEL = { data: defaultLevel() };
 
 /** The built-in maps in play order (read from maps/1-index.json). index is -1 while you are on your own map. */
-export const MAPS = { list: [{ name: LEVEL.data.name, level: defaultLevel() }], index: 0, loaded: false }; // loaded: the list came from the maps folder
+export const MAPS = { list: [{ name: LEVEL.data.name, level: defaultLevel(), world: 0 }], worlds: [{ name: 'Maps', start: 0, count: 1 }], index: 0, loaded: false }; // loaded: the list came from the maps folder
 
 // --- best times -------------------------------------------------------------
 // Every map (told apart by its layout, not its name) keeps your best time and the ghost of that run in the
@@ -2648,12 +2648,23 @@ function levelChanged(edited = true) {
 // --- the built-in maps -----------------------------------------------------
 function loadMap(i) { setLevel(sanitizeLevel(MAPS.list[i].level), i); }
 
-/** Replace the built-in maps with the ones read from the maps folder (raw JSON, checked here). */
-export function setBuiltinMaps(raws) {
-    const list = (Array.isArray(raws) ? raws : []).slice(0, 50).map(sanitizeLevel).filter(Boolean).map((level) => ({ name: level.name, level }));
+/** Replace the built-in maps with the ones read from the maps folder (raw JSON, checked here). Takes the worlds in order,
+ *  [{ name, maps: [raw level, ...] }, ...] (a plain list of levels counts as one world). The levels play in that order. */
+export function setBuiltinMaps(input) {
+    const worlds = Array.isArray(input) && input.some((w) => Array.isArray(w?.maps)) ? input : [{ name: 'Maps', maps: input }];
+    const list = [], info = [];
+    for (const w of worlds.slice(0, 12)) {
+        const start = list.length;
+        for (const raw of (Array.isArray(w?.maps) ? w.maps : []).slice(0, 50)) {
+            const level = list.length < 100 && sanitizeLevel(raw);
+            if (level) list.push({ name: level.name, level, world: info.length });
+        }
+        info.push({ name: String(w?.name || 'Maps').replace(/[^\w .\-]/g, '').trim().slice(0, 30) || 'Maps', start, count: list.length - start });
+    }
     if (!list.length) return false;
     const showingBuiltin = MAPS.index >= 0;
     MAPS.list = list;
+    MAPS.worlds = info;
     if (showingBuiltin && !EDIT.on) { // show the file's version of the map you are on
         loadMap(Math.min(MAPS.index, list.length - 1));
         if (G.active && isPlatformer()) bridge.respawn();
@@ -2689,9 +2700,10 @@ export function useSavedMap() {
     return true;
 }
 
-/** "Map 2/5: Jump" or "Your map: Name" */
+/** "Tutorial 2/16: Jump" or "Your map: Name" */
 export function mapLabel() {
-    return MAPS.index >= 0 ? `Map ${MAPS.index + 1}/${MAPS.list.length}: ${LEVEL.data.name}` : `Your map: ${LEVEL.data.name}`;
+    const w = MAPS.worlds[MAPS.list[MAPS.index]?.world];
+    return MAPS.index >= 0 && w ? `${w.name} ${MAPS.index - w.start + 1}/${w.count}: ${LEVEL.data.name}` : `Your map: ${LEVEL.data.name}`;
 }
 
 /** Top-left of the runner when it spawns. */
