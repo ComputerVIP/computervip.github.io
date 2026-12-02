@@ -12,6 +12,7 @@ import {
     setEditing, setEditorTool, editorPointer, editorDelete, updateSelected, selectedItem,
     MAPS, setBuiltinMaps, selectMap, nextMap, useSavedMap, hasSavedMap, resetRecord, campaign, fmtTime, bestTimeOf,
     setDevGhosts, medalInfo, DEV_GHOST_OPTS, setDevGhostAutoSave, PF, setGrind, exportRun, medalTimes, setMedal,
+    GHOST_SHOW, setGhostShown, exportTimes, importTimes,
     getRecords, hasRecords, mergeRecords, getProgress, mergeProgress, hasLocalData, clearLocalData,
     setSkin, canWearSkin, ownsSkin, skinProgress, drawSkinPreview, mapMade, setGrants,
     selectedItems, editorCopy, editorCut, editorPaste, editorDuplicate, editorSelectAll, editorSelectNone, editorNudge,
@@ -1244,6 +1245,26 @@ on('editor-btn', 'click', openEditor);
 $('grind-check').checked = PF.grind;
 on('grind-check', 'change', (e) => { setGrind(e.target.checked); e.target.blur(); showToast(e.target.checked ? 'Grind on: finishing restarts this level' : 'Grind off: finishing moves on to the next level'); });
 on('levels-btn', 'click', () => { if (togglePopover('levels')) renderLevels(); });
+// Ghosts: show or hide each one, export every time, (developer mode) import a times file or ghost file
+const ghostButtons = { dev: ['ghost-dev-btn', 'Dev'], best: ['ghost-best-btn', 'Mine'] };
+const showGhostState = () => { for (const [k, [id, name]] of Object.entries(ghostButtons)) { $(id).textContent = `${name}: ${GHOST_SHOW[k] ? 'on' : 'off'}`; $(id).classList.toggle('opacity-60', !GHOST_SHOW[k]); } };
+for (const [k, [id]] of Object.entries(ghostButtons)) on(id, 'click', () => { setGhostShown(k, !GHOST_SHOW[k]); showGhostState(); });
+showGhostState();
+on('export-times-btn', 'click', () => showToast(exportTimes()));
+if (DEV) {
+    $('import-times-btn').classList.remove('hidden');
+    on('import-times-btn', 'click', () => $('import-times-file').click());
+    on('import-times-file', 'change', async (e) => {
+        for (const file of [...e.target.files].slice(0, 20)) {
+            try {
+                if (file.size > 5e6) throw new Error('too big');
+                showToast(`${file.name}: ${importTimes(JSON.parse(await file.text()))}`);
+            } catch (err) { showToast(`${file.name}: not a usable file.`); }
+        }
+        e.target.value = '';
+        renderLevels();
+    });
+}
 on('close-levels-btn', 'click', closePopovers);
 const createRoom = () => {
     const name = $('new-room-input').value.trim();

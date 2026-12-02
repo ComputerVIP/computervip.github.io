@@ -2596,6 +2596,39 @@ export function resetRecord(L = LEVEL.data) {
     return had;
 }
 
+// --- ghost display, and exporting / importing times -------------------------------------------------------
+const GHOST_SHOW_KEY = 'scb-ghost-show';
+/** Which race ghosts are drawn: the Dev ghost, and the ghost of your best run (this only hides them; nothing is deleted). */
+export const GHOST_SHOW = { dev: true, best: true };
+try { Object.assign(GHOST_SHOW, Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(GHOST_SHOW_KEY) || '{}')).filter(([k, v]) => k in GHOST_SHOW && typeof v === 'boolean'))); } catch (e) { /* default: both shown */ }
+export function setGhostShown(which, on) {
+    if (!(which in GHOST_SHOW)) return;
+    GHOST_SHOW[which] = !!on;
+    try { localStorage.setItem(GHOST_SHOW_KEY, JSON.stringify(GHOST_SHOW)); } catch (e) { /* storage blocked */ }
+}
+/** Every best time and ghost as one downloadable file. Returns a message. */
+export function exportTimes() {
+    const names = new Map(MAPS.list.map((m) => [mapKey(m.level), m.name]));
+    const records = Object.entries(RECORDS).map(([key, r]) => ({ key, map: names.get(key) || '', best: +r.best.toFixed(3), at: r.at, s: r.s, ghost: r.ghost }));
+    if (!records.length) return 'No best times to export yet.';
+    bridge.saveGhost({ format: 'super-class-bros-times', version: 1, records }, 'super-class-bros-times.json');
+    return `Exported ${records.length} best time${records.length === 1 ? '' : 's'} with their ghosts.`;
+}
+/** Developer mode: load a times file (from Export times) or a single ghost file (a dev ghost or a run from scb.run()).
+ *  Each becomes your best on its level if it is faster than what you have. Returns a message. */
+export function importTimes(raw) {
+    if (!DEV) return 'Importing is only in developer mode for now.';
+    let list = [];
+    if (raw?.format === 'super-class-bros-times' && Array.isArray(raw.records)) list = raw.records.slice(0, 200);
+    else if (raw && typeof raw === 'object' && raw.key && Array.isArray(raw.frames)) list = [{ key: raw.key, best: raw.time, ghost: raw.frames, s: raw.start === true ? 1 : 0, at: Date.now() }];
+    else return 'That is not a times file or a ghost file.';
+    const keys = list.map((r) => String(r?.key || '')).filter((k) => RECORD_KEY.test(k));
+    const before = new Map(keys.map((k) => [k, RECORDS[k]?.best ?? null]));
+    mergeRecords(list);
+    let used = 0;
+    for (const k of keys) if (RECORDS[k] && RECORDS[k].best !== before.get(k)) { used++; bridge.recordChanged(k, RECORDS[k]); } // an account stores it too
+    return used ? `Imported ${used} time${used === 1 ? '' : 's'} (the faster time is kept when you already had one).` : 'Nothing imported: no usable time in it, or you already have faster ones.';
+}
 /** 4.32s, or 1:05.32 */
 export function fmtTime(s) {
     return s >= 60 ? `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}` : `${s.toFixed(2)}s`;
@@ -3508,12 +3541,12 @@ function raceDraw() {
     // Ghosts: the Dev ghost (gold, once you have Gold) and your best run. Both stand at the start during the countdown.
     const mi = medalInfo();
     const dg = devGhostOf();
-    if (dg && mi?.seeDev && !R.done) {
+    if (dg && mi?.seeDev && !R.done && GHOST_SHOW.dev) {
         if (!R.devRunner) R.devRunner = makeRunner('dev-ghost', { ghost: true, skin: 'devil', bodyColor: '#eab308', scarfColor: '#fde047', hatColor: '#a16207' });
         Object.assign(R.devRunner, ghostPos(withStart(dg.frames, dg.start), R.t));
         drawRunner(R.devRunner, 'Dev');
     }
-    if (R.ghost.length && !R.done) {
+    if (R.ghost.length && !R.done && GHOST_SHOW.best) {
         if (!R.ghostRunner) R.ghostRunner = makeRunner('ghost', { ghost: true, bodyColor: '#94a3b8', scarfColor: '#cbd5e1', hatColor: '#64748b' });
         Object.assign(R.ghostRunner, ghostPos(withStart(R.ghost, R.ghostStart), R.t));
         drawRunner(R.ghostRunner, 'Best');

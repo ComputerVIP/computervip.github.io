@@ -122,6 +122,10 @@ The Platformer does not use the page. It plays on its own level, drawn on the sc
 - Times are saved per layout. If a level's file changes (a card moved, a flag added), it counts as a new level with no time. Changing it back brings the old time back. Renaming it or changing its texts does not reset it.
 - Times are per browser. Clearing the site's data deletes them.
 
+### Hiding ghosts, exporting and importing times
+
+In the Levels box, **Dev: on/off** and **Mine: on/off** hide or show the Dev ghost and your own best-run ghost (nothing is deleted). **Export times** downloads every best time with its ghost as `super-class-bros-times.json`. In developer mode, **Import** loads that file, or a single ghost file (a dev ghost, or a run from `scb.run()`), and keeps whichever time is faster.
+
 ### Dev ghosts and medals
 
 The `dev-ghosts` folder holds the developer's best run on each level, one file per level, listed in `dev-ghosts/1-index.json`. A file only counts for the exact layout it was recorded on, so after you change a map its old dev ghost is ignored.
