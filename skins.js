@@ -5,7 +5,7 @@
 // A skin is { id, name, how, colors (body, hat, scarf), top, alpha, hideHat, noEye, noLegs, noScarf, before(c, g), draw(c, g) }
 //   how    what you do to earn it (shown in the Style menu)
 //   top    how many units it stands above the usual hat (so names and tags are lifted over it)
-//   devOnly  true: not earned and not shown to players; only developer mode can wear it (others still see it on you)
+//   secret   true: not listed in the Style menu (and no hint of how to get it) until you have it, so nobody feels they are missing out
 //   pad    extra room the Style menu's picture leaves above it (for things like smoke that drift higher)
 //   g      where the runner is: x, y, w, h, cx, f (facing, 1 or -1), sliding, t (time, ms),
 //          hx, hy (the middle of the head: the dome sits above hy), and eyeX, eyeY (where the usual eye goes)
@@ -214,7 +214,7 @@ export const SKINS = [
         },
     },
     {
-        id: 'builder', name: 'Architect', how: 'Make a map (Save file in the level editor)',
+        id: 'builder', name: 'Architect', how: 'Make a map (Save file in the level editor)', secret: true,
         colors: { body: '#f97316', hat: '#facc15', scarf: '#e5e7eb' },
         before(c, g) { // a rolled-up blueprint on the back, behind the body
             if (g.sliding) return;
@@ -236,10 +236,104 @@ export const SKINS = [
         },
     },
     {
-        // The developer's own look: the Dev Ghost, but a devil. Not earned and nothing in the game unlocks it: it is worn
-        // only by an account the project owner granted it to (the grants collection, see firestore.rules). Other
-        // players still see it on you, so everyone can tell who the dev is.
-        id: 'devil', name: 'Dev Devil', how: 'Developer only', devOnly: true,
+        id: 'bolt', name: 'Bolt', how: 'Finish every map in the Bot world',
+        colors: { body: '#94a3b8', hat: '#64748b', scarf: '#22d3ee' }, top: 4, hideHat: true, noEye: true,
+        draw(c, g) {
+            const { hx, hy, f, x, y, cx, t } = g;
+            const blink = Math.sin(t * 0.009) > 0;
+            c.strokeStyle = '#475569'; c.lineWidth = 0.9; // the antenna and its blinking light
+            c.beginPath(); c.moveTo(hx, hy - 4.6); c.lineTo(hx + f * 0.8, hy - 8); c.stroke();
+            c.fillStyle = blink ? '#ef4444' : '#7f1d1d'; dot(c, hx + f * 0.8, hy - 8.4, 1.3);
+            c.fillStyle = '#cbd5e1'; c.strokeStyle = '#475569'; c.lineWidth = 0.8; // a square head
+            c.beginPath(); c.roundRect(hx - 5.4, hy - 4.8, 10.8, 8, 1.6); c.fill(); c.stroke();
+            c.fillStyle = '#0f172a'; c.fillRect(hx - 4.1, hy - 2.6, 8.2, 2.8); // the visor, with a scanner light sweeping across it
+            c.shadowColor = '#22d3ee'; c.shadowBlur = 3; c.fillStyle = '#67e8f9';
+            c.fillRect(hx - 3.6 + (0.5 + 0.5 * Math.sin(t * 0.006)) * 5.2, hy - 2.1, 1.8, 1.8);
+            c.shadowBlur = 0;
+            if (!g.sliding) { // a chest panel with three lights, and rivets
+                c.fillStyle = '#334155'; c.fillRect(cx - 3.2, y + 6.8, 6.4, 4.4);
+                for (let i = 0; i < 3; i++) { c.fillStyle = ['#ef4444', '#facc15', '#4ade80'][i]; if (Math.sin(t * 0.005 + i * 2.1) > -0.4) c.fillRect(cx - 2.4 + i * 2, y + 8, 1.2, 1.6); }
+                c.fillStyle = '#475569'; dot(c, x + 3.2, y + 5.4, 0.6); dot(c, x + 10.8, y + 5.4, 0.6);
+            }
+        },
+    },
+    {
+        id: 'rift', name: 'Rift', how: 'Finish every map in the Warp world',
+        colors: { body: '#7c3aed', hat: '#4c1d95', scarf: '#22d3ee' }, top: 3, alpha: 0.92,
+        before(c, g) { // two colored copies slipping out of step with the runner, like a glitch
+            const { hx, hy, t } = g;
+            const j = Math.sin(t * 0.013) * 1.3;
+            for (const [dx, col] of [[-1.7 + j, 'rgba(34, 211, 238, 0.5)'], [1.7 - j, 'rgba(244, 114, 182, 0.5)']]) {
+                c.save(); c.translate(dx, 0); c.fillStyle = col;
+                bodyPath(c, g); c.fill();
+                c.beginPath(); c.arc(hx, hy, 5.2, Math.PI, 0); c.fill();
+                c.restore();
+            }
+        },
+        draw(c, g) {
+            const { hx, hy, x, y, t } = g;
+            c.strokeStyle = '#67e8f9'; c.lineWidth = 1; // a small spinning portal ring over the head
+            c.setLineDash([2.2, 1.8]); c.lineDashOffset = -t * 0.012;
+            c.beginPath(); c.ellipse(hx, hy - 7.2, 5, 1.6, 0, 0, TAU); c.stroke();
+            c.setLineDash([]);
+            if (Math.sin(t * 0.0031) > 0.55) { // now and then a bright slice tears across
+                c.fillStyle = 'rgba(255, 255, 255, 0.55)';
+                c.fillRect(x - 1.5, y + 1.5 + (Math.floor(t / 70) % 14), g.w + 3, 1.2);
+            }
+        },
+    },
+    {
+        id: 'spider', name: 'Spider', how: 'Finish every map in the Grapple world',
+        colors: { body: '#1f2937', hat: '#111827', scarf: '#ef4444' }, noEye: true,
+        before(c, g) { // thin legs out of both sides, behind the body
+            if (g.sliding) return;
+            const { cx, y, t } = g;
+            c.strokeStyle = '#111827'; c.lineWidth = 0.9; c.lineCap = 'round';
+            for (const s of [-1, 1]) for (let k = 0; k < 3; k++) {
+                const wob = Math.sin(t * 0.012 + k * 1.3 + (s > 0 ? 1 : 0)) * 0.9, oy = y + 6.2 + k * 2.2;
+                c.beginPath(); c.moveTo(cx + s * 4, oy); c.lineTo(cx + s * (7.6 + k * 0.4), oy - 2.6 + wob); c.lineTo(cx + s * (9 + k * 0.3), oy + 2.2 + wob); c.stroke();
+            }
+        },
+        draw(c, g) {
+            const { hx, hy, f, cx, y } = g;
+            c.strokeStyle = 'rgba(226, 232, 240, 0.7)'; c.lineWidth = 0.5; // a web on the cap
+            for (const a of [-0.9, -0.3, 0.3, 0.9]) { c.beginPath(); c.moveTo(hx, hy); c.lineTo(hx + Math.sin(a) * 5, hy - Math.cos(a) * 5); c.stroke(); }
+            for (const r of [2.6, 4.2]) { c.beginPath(); c.arc(hx, hy, r, Math.PI * 1.18, Math.PI * 1.82); c.stroke(); }
+            c.fillStyle = '#ef4444'; // four red eyes
+            dot(c, hx + f * 2.5, hy + 1, 1.1); dot(c, hx + f * 0.1, hy + 1, 1.1); dot(c, hx + f * 1.7, hy - 0.9, 0.6); dot(c, hx - f * 0.7, hy - 0.9, 0.6);
+            if (!g.sliding) { // the red hourglass
+                c.beginPath(); c.moveTo(cx - 2.2, y + 6.2); c.lineTo(cx + 2.2, y + 6.2); c.lineTo(cx, y + 9.3); c.closePath(); c.fill();
+                c.beginPath(); c.moveTo(cx, y + 9.3); c.lineTo(cx + 2.2, y + 12.4); c.lineTo(cx - 2.2, y + 12.4); c.closePath(); c.fill();
+            }
+        },
+    },
+    {
+        id: 'pal', name: 'Party Pal', how: 'Finish every map in the Community world',
+        colors: { body: '#f472b6', hat: '#a855f7', scarf: '#fde047' }, top: 6, hideHat: true,
+        draw(c, g) {
+            const { hx, hy, f, cx, y, t } = g;
+            const tip = hx + f * 0.6;
+            c.fillStyle = '#a855f7'; // a party hat with stripes and a pom-pom
+            c.beginPath(); c.moveTo(hx - 4.4, hy - 0.6); c.lineTo(tip, hy - 9.4); c.lineTo(hx + 4.4, hy - 0.6); c.closePath(); c.fill();
+            c.strokeStyle = '#fde047'; c.lineWidth = 1;
+            c.beginPath(); c.moveTo(hx - 3.2, hy - 2.8); c.lineTo(hx + 3.2, hy - 2.8); c.moveTo(hx - 1.9, hy - 5.6); c.lineTo(hx + 1.9, hy - 5.6); c.stroke();
+            c.fillStyle = '#fde047'; dot(c, tip, hy - 9.6, 1.4);
+            if (!g.sliding) { // a white heart on the chest
+                c.fillStyle = '#fff';
+                c.beginPath(); c.moveTo(cx, y + 11.6); c.bezierCurveTo(cx - 4, y + 8.4, cx - 1.9, y + 5.6, cx, y + 7.8); c.bezierCurveTo(cx + 1.9, y + 5.6, cx + 4, y + 8.4, cx, y + 11.6); c.fill();
+            }
+            for (let i = 0; i < 4; i++) { // confetti drifting down
+                const ph = (t * 0.0008 + i / 4) % 1;
+                c.fillStyle = ['#fde047', '#38bdf8', '#4ade80', '#ffffff'][i];
+                c.fillRect(hx + Math.sin(i * 2.7) * 6.8, hy - 9 + ph * 21, 1.4, 1.4);
+            }
+        },
+    },
+    {
+        // The Dev Ghost, but a devil. Secret: earned by beating every time in dev-ghosts/best_times.json (see
+        // setTargetTimes in engine.js), or granted to an account by the project owner (the grants collection, see
+        // firestore.rules). The racing Dev ghost wears it too.
+        id: 'devil', name: 'Devil', how: 'Beat the developer\'s best times', secret: true,
         colors: { body: '#b91c1c', hat: '#7f1d1d', scarf: '#f97316' }, top: 4, pad: 8, alpha: 0.92, noLegs: true, noEye: true,
         before(c, g) {
             const { cx, y, f, t, sliding } = g;

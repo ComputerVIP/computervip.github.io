@@ -4,7 +4,7 @@
 
 /** Filled in by app.js so the engine can reach the menus and the network without importing them. */
 import { SKIN_BY_ID, skinGeometry } from './skins.js';
-export const bridge = { send() {}, pushState() {}, toast() {}, updateHud() {}, respawn() {}, mapChanged() {}, saveGhost() {}, recordChanged() {}, unlocked() {}, progressChanged() {}, grantsChanged() {} };
+export const bridge = { send() {}, pushState() {}, toast() {}, updateHud() {}, respawn() {}, mapChanged() {}, saveGhost() {}, recordChanged() {}, unlocked() {}, progressChanged() {}, grantsChanged() {}, devChanged() {} };
 
 // ===========================================================================
 // CONFIG
@@ -85,7 +85,9 @@ export const PALETTES = [
     { body: '#ea580c', scarf: '#fdba74', hat: '#c2410c', name: 'Tangerine' },
 ];
 
-// Developer mode: visit the site with ?dev=1 once (it is remembered), ?dev=0 turns it off again.
+// Developer mode: only for an account the project owner marked with "dev": 1 (its document in the grants collection, see
+// firestore.rules). It turns on once that account has signed in, if the link asked for it: ?dev=1 once (it is remembered),
+// ?dev=0 turns it off again. Nobody else gets it, whatever the link says.
 const params = new URLSearchParams(location.search);
 const devStore = {
     get() { try { return localStorage.getItem('scb-dev'); } catch (e) { return null; } },
@@ -93,7 +95,21 @@ const devStore = {
 };
 const devParam = params.get('dev');
 if (devParam !== null) devStore.set(devParam === '0' ? '' : '1');
-export const DEV = devParam !== null ? devParam !== '0' : !!devStore.get();
+const WANTS_DEV = devParam !== null ? devParam !== '0' : !!devStore.get();
+export let DEV = false;
+/** The signed-in account is (or, after signing out, is no longer) a developer account. */
+export function setDevAccount(on) {
+    const next = WANTS_DEV && !!on;
+    if (next === DEV) return;
+    DEV = next;
+    if (!DEV) { // back to a normal player: every dev switch off, and no dev-preview skin
+        Object.assign(G.dev, { hitboxes: false, stats: false, fly: false, infJumps: false, teleport: false, timeScale: 1 });
+        applyDevFlags();
+        if (G.skin && !canWearSkin(G.skin)) setSkin('');
+    }
+    bridge.devChanged(DEV);
+    bridge.mapChanged();
+}
 
 // ===========================================================================
 // SHARED STATE
@@ -231,6 +247,7 @@ export const PF = {
     pickups: [],
     boosts: [],            // the speed boosts in play (this dimension)
     blockers: [],          // phase blockers in play (this dimension)
+    drains: [],            // dash drains in play (this dimension)
     phaseExits: false,     // does any card in play have a phase exit?
     triggered: new Set(),  // trigger flag keys hit this attempt: objects with that key have appeared
     coinsTaken: new Map(), // coin id -> seconds until it comes back
@@ -374,6 +391,7 @@ export function scanWorld() {
     PF.pickups = [];
     PF.boosts = [];
     PF.blockers = [];
+    PF.drains = [];
     G.platforms = platforms;
     G.solids = solids;
 }
@@ -893,7 +911,15 @@ export function stepRunner(r, dt, rawInput) {
     if (r.grounded && r.jumpBufferTimer > 0) handleJump(r);                         // buffered jump
 
     r.walkCycle = r.grounded && Math.abs(r.vx) > 15 ? r.walkCycle + Math.abs(r.vx) * dt * 0.14 : 0;
-    if (pfOn()) touchBoosts(r, dt);
+    if (pfOn()) { touchBoosts(r, dt); touchDrains(r); }
+}
+/** Dash drains: while you are inside one, you have no dashes left (Platformer). Leave it and land, or touch a wall,
+ *  a flag or a coin, to get them back. */
+function touchDrains(r) {
+    if (!PF.drains.length || !PF.drains.some((d) => overlaps(r, d))) return;
+    if (r.airDashes > 0 || r.dashCharges > 0) spawnParticles(r.x + r.w / 2, r.y + r.h / 2, '#a855f7', 8);
+    r.airDashes = 0;
+    r.dashCharges = 0;
 }
 /** Speed boosts: the moment you enter one, and every 0.1 s while you stay inside, your speed in its direction is
  *  raised to its speed (its "power") if it is lower. If you are already faster that way, nothing happens. Speed
@@ -1986,6 +2012,7 @@ export function drawDebug() {
 //   flags   checkpoints, in order (the last one finishes the race)       pickups  coins: they refill your dashes
 //   boosts  speed boost zones you pass through: they bring you up to their speed (power) their way (dir, in degrees)
 //   blockers  phase blockers: not solid; when you are pushed out of a card you phased into, you never land in one
+//   drains  dash drains: not solid; while you are inside one, all your dashes are gone
 //   flags   type: none (checkpoint, in order), "any" (finish: any one of them, after the checkpoints), "trigger"
 //           (touch it and every object with the same key appears). Objects with a key are hidden until then.
 //   spawn   where you start (the point your feet stand on)
@@ -2011,6 +2038,7 @@ export function defaultLevel() {
         springs: [],
         boosts: [],
         blockers: [],
+        drains: [],
         flags: [{ x: 960, y: 500 }],
         pickups: [],
         texts: [],
@@ -2087,7 +2115,7 @@ const cleanList = (list, fn) => (Array.isArray(list) ? list.slice(0, MAX_OBJECTS
  *  from the input (extra keys, huge lists, odd types) survives. */
 export function sanitizeLevel(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    if (!['spawn', 'cards', 'ledges', 'springs', 'boosts', 'blockers', 'flags', 'pickups', 'texts'].some((k) => k in raw)) return null; // not a level at all
+    if (!['spawn', 'cards', 'ledges', 'springs', 'boosts', 'blockers', 'drains', 'flags', 'pickups', 'texts'].some((k) => k in raw)) return null; // not a level at all
     const name = String(raw.name ?? 'Untitled').replace(/[^\w .\-]/g, '').trim().slice(0, 40) || 'Untitled';
     return {
         name,
@@ -2097,6 +2125,7 @@ export function sanitizeLevel(raw) {
         springs: cleanList(raw.springs, (o) => cleanRect(o, 16, 4, 14)),
         boosts: cleanList(raw.boosts, cleanBoost),
         blockers: cleanList(raw.blockers, (o) => cleanRect(o, 8, 8)),
+        drains: cleanList(raw.drains, (o) => cleanRect(o, 8, 8)),
         flags: cleanList(raw.flags, cleanFlag),
         pickups: cleanList(raw.pickups, cleanPoint),
         texts: cleanList(raw.texts, cleanText),
@@ -2142,6 +2171,7 @@ export function levelToJson(L = LEVEL.data) {
   "springs": ${rows(L.springs)},
   "boosts": ${rows(L.boosts)},
   "blockers": ${rows(L.blockers)},
+  "drains": ${rows(L.drains)},
   "flags": ${rows(L.flags)},
   "pickups": ${rows(L.pickups)},
   "texts": ${rows(L.texts)}
@@ -2172,7 +2202,7 @@ export function applyLevel(raw) {
 }
 
 export function clearLevel() {
-    setLevel({ name: 'Untitled', spawn: { x: 100, y: LEVEL_H }, cards: [], ledges: [], springs: [], boosts: [], blockers: [], flags: [], pickups: [], texts: [] });
+    setLevel({ name: 'Untitled', spawn: { x: 100, y: LEVEL_H }, cards: [], ledges: [], springs: [], boosts: [], blockers: [], drains: [], flags: [], pickups: [], texts: [] });
     saveLevelLocal();
 }
 
@@ -2188,6 +2218,7 @@ function levelSignature(L = LEVEL.data) {
     const parts = [L.spawn, L.cards, L.ledges, L.springs, L.flags, L.pickups]; // not the name or the texts
     if (L.boosts.length) parts.push(L.boosts); // only when there are any, so maps without boosts keep their best times
     if (L.blockers.length) parts.push({ blockers: L.blockers });
+    if (L.drains.length) parts.push({ drains: L.drains }); // only when there are any, so older maps keep their best times
     return JSON.stringify(parts);
 }
 
@@ -2293,7 +2324,7 @@ export const OVERDUE_SECONDS = 60;
 export const STAT_GOAL = 10;
 function loadUnlocks() {
     const out = {};
-    try { for (const [id, at] of Object.entries(JSON.parse(localStorage.getItem(UNLOCKS_KEY) || '{}'))) if (SKIN_BY_ID[id] && !SKIN_BY_ID[id].devOnly) out[id] = Number(at) || 1; } catch (e) { /* none yet */ }
+    try { for (const [id, at] of Object.entries(JSON.parse(localStorage.getItem(UNLOCKS_KEY) || '{}'))) if (SKIN_BY_ID[id]) out[id] = Number(at) || 1; } catch (e) { /* none yet */ }
     return out;
 }
 function loadStats() {
@@ -2307,14 +2338,13 @@ const saveUnlocks = () => { try { localStorage.setItem(UNLOCKS_KEY, JSON.stringi
 const saveStats = () => { try { localStorage.setItem(STATS_KEY, JSON.stringify(STATS)); } catch (e) { /* storage blocked */ } };
 export const ownsSkin = (id) => id in UNLOCKED;
 // Skins granted to your account by the developer (the grants collection in the database, which only the project owner
-// can write). They are held in memory only, read after signing in, and let you wear a skin without earning it. A
-// dev-only skin (the Dev Devil) can be worn this way and no other way: there is nothing in the game that unlocks it.
+// can write). They are held in memory only, read after signing in, and let you wear a skin without earning it.
 const GRANTED = new Set();
 /** What you may wear: a skin granted to your account, or one you have earned. Developer mode can also try every
- *  skin that can be earned (not the dev-only ones). */
+ *  skin that is not secret (a secret skin, see skins.js, is only ever worn by whoever has it). */
 export const canWearSkin = (id) => {
     const s = SKIN_BY_ID[id];
-    return !!s && (GRANTED.has(id) || (!s.devOnly && (DEV || ownsSkin(id))));
+    return !!s && (GRANTED.has(id) || ownsSkin(id) || (DEV && !s.secret));
 };
 /** The account's grants (a list of skin ids), or [] after signing out. A worn skin you no longer have is taken off. */
 export function setGrants(list) {
@@ -2333,7 +2363,7 @@ export function setSkin(id) {
 }
 /** Earn a skin: a message, and the account is told. */
 export function unlockSkin(id) {
-    if (!SKIN_BY_ID[id] || SKIN_BY_ID[id].devOnly || id in UNLOCKED) return false; // dev-only skins cannot be earned
+    if (!SKIN_BY_ID[id] || id in UNLOCKED) return false;
     UNLOCKED[id] = Date.now();
     saveUnlocks();
     popText(local.x + local.w / 2, local.y - 26, 'NEW SKIN!', '#fbbf24', 1.8);
@@ -2393,6 +2423,22 @@ export function checkProgressUnlocks() {
     const t = medalTally();
     if (t.withGhost && t.golds === t.withGhost) unlockSkin('gold');
     if (t.withGhost && t.devs === t.withGhost) unlockSkin('ghost');
+    for (const w of MAPS.worlds) { const id = WORLD_SKINS[w.name]; if (id && w.count && worldDone(w) === w.count) unlockSkin(id); }
+    const hard = MAPS.list.map((m) => mapKey(m.level)).filter((k) => TARGETS.has(k)); // the secret one: beat every time in best_times.json
+    if (hard.length && hard.every((k) => RECORDS[k]?.best < TARGETS.get(k))) unlockSkin('devil');
+}
+/** The skin for finishing every map of a world (a world is matched by its title). */
+const WORLD_SKINS = { Bot: 'bolt', Warp: 'rift', Grapple: 'spider', Community: 'pal' };
+const worldDone = (w) => MAPS.list.slice(w.start, w.start + w.count).filter((m) => bestTimeOf(m.level) !== null).length;
+// The times to beat for the secret skin: dev-ghosts/best_times.json (a file from Export times). Only maps whose layout is
+// still the one in the file count, so a map you change stops being part of the challenge until the file is exported again.
+const TARGETS = new Map(); // layout key -> the time to beat
+export function setTargetTimes(raw) {
+    TARGETS.clear();
+    if (raw?.format === 'super-class-bros-times' && Array.isArray(raw.records)) {
+        for (const r of raw.records.slice(0, 300)) { const t = Number(r?.best); if (RECORD_KEY.test(String(r?.key)) && t > 0 && t < 3600) TARGETS.set(r.key, t); }
+    }
+    checkProgressUnlocks();
 }
 /** The Save file button in the level editor: a map with something to stand on and a flag counts as made. */
 export function mapMade() {
@@ -2403,6 +2449,8 @@ export function skinProgress(id) {
     const f = (v, goal) => `${Math.min(Math.floor(v), goal)} / ${goal}`;
     if (id === 'grad') { const c = campaign(); return `${c.done} / ${c.total} levels`; }
     if (id === 'gold' || id === 'ghost') { const t = medalTally(); return `${id === 'gold' ? t.golds : t.devs} / ${t.withGhost} levels`; }
+    const w = MAPS.worlds.find((x) => WORLD_SKINS[x.name] === id);
+    if (w) return `${worldDone(w)} / ${w.count} maps`;
     if (id === 'ninja') return `best ${f(STATS.safeBest, SAFE_SECONDS)} s`;
     if (id === 'clock') return `best ${f(STATS.overdueBest, OVERDUE_SECONDS)} s`;
     if (id === 'medic') return f(STATS.thawed, STAT_GOAL);
@@ -2415,7 +2463,7 @@ export const hasLocalProgress = () => Object.keys(UNLOCKED).length > 0 || STAT_N
 /** Merge progress from an account. Returns { changed: this device learned something, localAhead: this device knows more }. */
 export function mergeProgress(remote) {
     let changed = false, localAhead = false;
-    const ids = new Set((Array.isArray(remote?.unlocks) ? remote.unlocks : []).filter((id) => SKIN_BY_ID[id] && !SKIN_BY_ID[id].devOnly));
+    const ids = new Set((Array.isArray(remote?.unlocks) ? remote.unlocks : []).filter((id) => SKIN_BY_ID[id]));
     for (const id of ids) if (!(id in UNLOCKED)) { UNLOCKED[id] = Date.now(); changed = true; }
     for (const id of Object.keys(UNLOCKED)) if (!ids.has(id)) localAhead = true;
     const rs = remote && typeof remote.stats === 'object' && remote.stats ? remote.stats : {};
@@ -2725,6 +2773,7 @@ function buildLevelWorld() {
     PF.pickups = L.pickups.map((p, id) => ({ id, x: p.x, y: p.y }));
     PF.boosts = L.boosts.map((o, id) => ({ ...o, id })).filter(show);
     PF.blockers = L.blockers.filter(show).map((o) => box(o));
+    PF.drains = L.drains.filter(show).map((o) => box(o));
 }
 
 // --- editor model ----------------------------------------------------------
@@ -2739,15 +2788,16 @@ export const EDIT = {
     clip: null, pasteCount: 0, hover: { x: 0, y: 0 }, hoverSet: false,
 };
 
-const TOOL_KIND = { card: 'cards', nwcard: 'cards', ledge: 'ledges', spring: 'springs', boost: 'boosts', blocker: 'blockers', flag: 'flags', pickup: 'pickups' };
+const TOOL_KIND = { card: 'cards', nwcard: 'cards', ledge: 'ledges', spring: 'springs', boost: 'boosts', blocker: 'blockers', drain: 'drains', flag: 'flags', pickup: 'pickups' };
 const RECT_SPEC = {
     cards: { minW: 16, minH: 16, defW: 160, defH: 120 },
     ledges: { minW: 16, fixedH: 12, defW: 120 },
     springs: { minW: 24, fixedH: 14, defW: 80 },
     boosts: { minW: 16, minH: 16, defW: 60, defH: 60 },
     blockers: { minW: 8, minH: 8, defW: 60, defH: 60 },
+    drains: { minW: 8, minH: 8, defW: 60, defH: 60 },
 };
-const LISTS = ['cards', 'ledges', 'springs', 'boosts', 'blockers', 'flags', 'pickups', 'texts'];
+const LISTS = ['cards', 'ledges', 'springs', 'boosts', 'blockers', 'drains', 'flags', 'pickups', 'texts'];
 const isRectKind = (k) => k in RECT_SPEC;
 const snapv = (v) => (EDIT.snap ? Math.round(v / EDIT.snap) * EDIT.snap : Math.round(v));
 const same = (a, b) => a.kind === b.kind && a.index === b.index;
@@ -2804,7 +2854,7 @@ function hitTest(x, y) {
     for (const kind of ['texts', 'flags', 'pickups']) {
         for (let i = L[kind].length - 1; i >= 0; i--) if (inside(boundsOf(kind, L[kind][i]), x, y, 2)) return { kind, index: i };
     }
-    for (const kind of ['springs', 'ledges', 'boosts', 'blockers', 'cards']) {
+    for (const kind of ['springs', 'ledges', 'boosts', 'blockers', 'drains', 'cards']) {
         for (let i = L[kind].length - 1; i >= 0; i--) {
             const o = L[kind][i];
             if (!inside(boundsOf(kind, o), x, y, kind === 'cards' ? 0 : 3)) continue;
@@ -3178,6 +3228,32 @@ function drawBoost(b, faded) {
         ctx.restore();
     }
 }
+/** A dash drain: a purple zone with crossed-out dash arrows. Inside it you have no dashes. */
+function drawDrain(d, faded) {
+    ctx.save();
+    ctx.globalAlpha = faded ? 0.25 : 1;
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.14)';
+    ctx.fillRect(d.x, d.y, d.w, d.h);
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 3]);
+    ctx.strokeRect(d.x, d.y, d.w, d.h);
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.rect(d.x, d.y, d.w, d.h);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(126, 34, 206, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    const pulse = EDIT.on ? 0 : Math.sin(performance.now() * 0.004) * 1.5;
+    for (let y = d.y + 20; y < d.y + d.h; y += 32) {
+        for (let x = d.x + 20 + ((y - d.y) % 64 ? 16 : 0); x < d.x + d.w; x += 32) { // a dash arrow with a slash through it
+            ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 5, y); ctx.moveTo(x + 1, y - 4); ctx.lineTo(x + 5, y); ctx.lineTo(x + 1, y + 4); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x - 6 - pulse, y + 7); ctx.lineTo(x + 6 + pulse, y - 7); ctx.stroke();
+        }
+    }
+    ctx.restore();
+}
 /** A phase blocker: a grey hatched zone. Not solid; you are never pushed out of a card into it. */
 function drawBlocker(b, faded) {
     ctx.save();
@@ -3308,9 +3384,10 @@ export function drawLevel() {
     }
     for (const b of L.boosts) drawBoost(b, faded(b));
     for (const b of L.blockers) drawBlocker(b, faded(b));
+    for (const d of L.drains) drawDrain(d, faded(d));
     ctx.globalAlpha = 1;
     // Key badges: objects that appear when a trigger flag is touched (while editing, and while still hidden)
-    for (const kind of ['cards', 'ledges', 'springs', 'boosts', 'blockers']) {
+    for (const kind of ['cards', 'ledges', 'springs', 'boosts', 'blockers', 'drains']) {
         for (const o of L[kind]) if (o.key && (EDIT.on || !PF.triggered.has(o.key))) keyBadge(o.x + 8, o.y + 8, o.key);
     }
     { // coins: grabbing one refills your dashes; it comes back after a moment
@@ -3434,7 +3511,7 @@ export const HINT = { flip: 'Enter' };
 export const inCountdown = () => isPlatformer() && PF.countdown > 0 && !EDIT.on;
 
 /** Does this map have anything that only exists in one dimension? Flipping only does something if it does. */
-export const levelHasDims = (L = LEVEL.data) => [...L.cards, ...L.ledges, ...L.springs, ...L.boosts, ...L.blockers].some((o) => o.dim !== 'both');
+export const levelHasDims = (L = LEVEL.data) => [...L.cards, ...L.ledges, ...L.springs, ...L.boosts, ...L.blockers, ...L.drains].some((o) => o.dim !== 'both');
 
 /** Grind switch: loop the level you are on instead of moving on after finishing it (remembered by the browser). */
 export function setGrind(on) {

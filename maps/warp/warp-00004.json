@@ -1,0 +1,26 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Warp Core",
+  "size": [1440, 810],
+  "spawn": {"x":60,"y":810},
+  "cards": [
+    {"x":400,"y":0,"w":40,"h":810,"dim":"a"},
+    {"x":560,"y":700,"w":120,"h":24,"dim":"b","key":1},
+    {"x":720,"y":590,"w":120,"h":24,"dim":"b","key":1},
+    {"x":880,"y":480,"w":120,"h":24,"dim":"b","key":1},
+    {"x":1040,"y":370,"w":400,"h":24,"dim":"both","key":1},
+    {"x":1200,"y":0,"w":40,"h":370,"dim":"a"}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "flags": [
+    {"x":200,"y":810,"type":"trigger","key":1},
+    {"x":1380,"y":370}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":40,"y":700,"text":"The blue flag builds a staircase, but only in the other world","size":18}
+  ]
+}

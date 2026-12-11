@@ -75,7 +75,7 @@ The game world is always about 1440 units wide, whatever the window size or brow
 
 ## Developer mode
 
-Add `?dev=1` to the link once (for example `http://localhost:8000/?dev=1`). It is remembered by the browser. Use `?dev=0` to turn it off.
+Developer mode is only for accounts you mark as developers. In Firebase console > Firestore, open (or add) the document `grants/<your user id>` (the user id is under Authentication > Users) and add a field `dev` (number) set to `1`. Then sign in and add `?dev=1` to the link once (for example `http://localhost:8000/?dev=1`). The link choice is remembered by the browser, and `?dev=0` turns it off. Signing out turns developer mode off.
 
 It adds a **Developer** box to the menu (`⋯`) with:
 
@@ -84,7 +84,7 @@ It adds a **Developer** box to the menu (`⋯`) with:
 - **Slow motion**: run the game slower, handy for checking a jump or a slide.
 - **Auto-save my ghost when I beat the dev time**: see "Dev ghosts and medals" below.
 
-It also adds an **Editor** button next to **Levels** in the Platformer, for the level editor. Every server type works without it. Developer mode is not secret: anyone who adds `?dev=1` gets it.
+It also adds an **Editor** button next to **Levels** in the Platformer, for the level editor. Every server type works without it. Without a `dev` grant, `?dev=1` does nothing. The check runs in the browser, so someone who edits the game code in their own browser could still turn the tools on for themselves. They only get local tools, though: the database rules still protect everyone's data.
 
 ## The Platformer
 
@@ -108,6 +108,7 @@ The Platformer does not use the page. It plays on its own level, drawn on the sc
 | **Dimensions** | `Enter` flips which half of the level is solid. Things in the other dimension are ghosted. |
 | **Phase exits** | A card can have a phase exit (Left, Right, Up or Down, shown as an arrow on it). Phasing into it by flipping dimension, or it appearing on you, always pushes you out of that side, even straight through the whole card: Up puts you on top, Down underneath. If there is no room on that side (for example Down on a card standing on the floor), the normal push happens. Cards without one work as before. |
 | **Phase blockers** | Grey hatched zones. They are not solid. When you phase into a card by flipping dimension (or a card appears on you), you normally get pushed out onto its top if your feet are near it, otherwise out of the side nearer your middle. If that would put you in a blocker, you go out the nearest side that is free instead. Use them to choose which way the "teleport" goes. |
+| **Dash drains** | Purple zones with crossed-out dash arrows. They are not solid. While you are inside one you have no dashes (and a rope slingshot needs a dash, so none of that either). Get them back as usual once you are out: land, touch a wall, a flag or a coin. |
 | **Flag types** | Yellow/red flags are checkpoints, taken in order. Purple ★ flags are finish flags: once every checkpoint is done (or if there are none), touching any one of them wins. Blue square flags are trigger flags with a key number: touching one makes every object with that key appear (those objects are ghosted, with a blue key badge, until then). They reset when the level restarts. |
 | **No-wall-jump cards** | Cards with a red border and a red tint. You can't wall slide or wall jump on them, and they don't refill your dashes, but they are still solid. |
 | **Speed boosts** | Orange zones with moving arrows. You pass through them. Each boost has a speed. When you enter one, and every 0.1 seconds while you stay in it, your speed in its direction is raised to the boost's speed if it is lower. If you are already faster that way, nothing happens. Speed across it is kept, so a long up boost works like a lift. It works while grappling: you stay hooked and the push goes into your swing. After you leave, the extra speed fades out like after a stacked slide. |
@@ -152,7 +153,7 @@ The `dev-ghosts` folder holds the developer's best run on each level, one file p
 
 ### Maps
 
-The maps live in the `maps` folder, grouped into **worlds**: one folder per world (`tutorial`, `bot`, `warp`, `grapple`). `maps/worlds.json` lists the worlds in order, and each world folder has a `1-index.json` listing its maps **in play order**. The worlds play one after another, and the Levels box shows a heading for each. The Tutorial world:
+The maps live in the `maps` folder, grouped into **worlds**: one folder per world (`tutorial`, `bot`, `warp`, `grapple`, `community` for maps made by friends). `maps/worlds.json` lists the worlds in order, and each world folder has a `1-index.json` listing its maps **in play order**. The worlds play one after another, and the Levels box shows a heading for each. The Tutorial world:
 
 | # | Map | What it is |
 |---|---|---|
@@ -164,7 +165,8 @@ The maps live in the `maps` folder, grouped into **worlds**: one folder per worl
 
 - Pick a level from **Levels**, or press `]` for the next one and `[` for the previous one (also during the countdown). After the last level it wraps to the first.
 - **Finishing a level moves you on to the next one** after 3 seconds. On your own map it starts that map again. Tick **Grind** (next to **Levels** in the menu) to loop the level you are on instead, to keep going for a faster time. It is remembered by the browser.
-- **To add a map:** save it from the level editor, put the file in a world folder (for example `maps/warp`), and add its file name to that folder's `1-index.json`. To change the order, reorder that list. To add a world, make a new folder with its own `1-index.json` and add `{ "folder": "name", "name": "Title" }` to `maps/worlds.json`. A world with an empty list shows as "no levels yet".
+- **To add a map:** save it from the level editor and put the file in a world folder (for example `maps/warp`). That is all: new files are added to the end of that world, in name order. To change the order, reorder that folder's `1-index.json`. To add a world, make a new folder in `maps`. It is added after the others, named after the folder (`my-world` becomes "My World"); change the name or the order in `maps/worlds.json`. A file or folder whose name starts with `_` is left out, for drafts. New dev ghost files in `dev-ghosts` are picked up the same way.
+- **How that works:** on localhost the game reads the folders itself. On GitHub, the workflow in `.github/workflows/publish.yml` runs `build-indexes.mjs` before each publish, which rebuilds the `1-index.json` files and `worlds.json`. Run `node build-indexes.mjs` yourself to update the files in your folder too.
 - Editing a built-in map makes it **your own map**. It is remembered by the browser and stays in the Levels list as "Your map". Its best time is saved too, but it isn't part of the campaign. The files in `maps` are never changed by the game.
 - The maps are loaded when the page opens, so they need the site to be served (GitHub Pages, or `python -m http.server`). If they can't be loaded you still get the first map, built into `engine.js`.
 
@@ -184,7 +186,8 @@ Only in developer mode. Start the Platformer, open `⋯` and click **Editor** (n
 | **Flag** | Place a flag. Its **type** box sets what it is: **Checkpoint** (in order; the last one finishes, unless there are finish flags), **Finish** (any one wins, after the checkpoints) or **Trigger** (with a **key**, 1 to 99). With nothing selected, the boxes set what the next flag gets. |
 | **Coin** | A coin. Grabbing it refills your 3 dashes, and it comes back 2.5s later. It is only taken when you are missing a dash. |
 | **Blocker** | Drag out a phase blocker zone (see the Platformer movement table). |
-| *(any object)* | **Appears on trigger key**: select cards, ledges, springs, boosts or blockers and give them a key. They stay hidden until a trigger flag with that key is touched. Leave it empty for "always there". |
+| **Drain** | Drag out a dash drain zone: inside it, all your dashes are gone. |
+| *(any object)* | **Appears on trigger key**: select cards, ledges, springs, boosts, blockers or drains and give them a key. They stay hidden until a trigger flag with that key is touched. Leave it empty for "always there". |
 | **Start** | Move the spawn point. |
 | **Text** | Click to place a line of text, then type it in the **Text** box (up to 80 characters). **Size** sets how big it is (8 to 96). Use it for hints like "Slide here". |
 | **Erase** | Click something to delete it. |
@@ -239,13 +242,14 @@ Everything is in design units. `(0, 0)` is the top-left corner, `y` grows downwa
   ],
   "pickups": [],
   "blockers": [],
+  "drains": [],
   "texts": [
     {"x":320,"y":440,"text":"Run to the flag!","size":24}
   ]
 }
 ```
 
-`cards` are solid, `ledges` can be jumped up through, `springs` bounce you. `blockers` are phase blocker boxes. A flag can have `"type":"any"` (finish flag) or `"type":"trigger"` with a `"key"` (1 to 99); plain checkpoints have no type. Cards, ledges, springs, boosts and blockers can have a `"key"`: they are hidden until a trigger flag with that key is touched. `boosts` are speed boost zones: a box plus `dir` (degrees: 0 right, 90 up, 180 left, 270 down, or the diagonals in between) and `power`, the speed it brings you up to (100 to 2000; running is about 295). Maps without boosts can leave the list out. A card with `"phaseExit"` (`"left"`, `"right"`, `"up"` or `"down"`) always pushes you out that side when you phase into it. A card with `"noWallJump":true` can't be wall jumped, and one with `"noGrapple":true` can't be hooked. A card can have both. The fields are left out on normal cards. `texts` are drawn on the level and don't collide: `x`/`y` is the left end of the line, `size` is 8 to 96, and `text` is up to 80 characters. Ledges are always 12 tall and springs 14 tall. A map holds up to 200 of each kind. Anything loaded from a file, a link or another player is checked first: unknown fields are dropped, numbers are clamped into the level, and broken entries are skipped.
+`cards` are solid, `ledges` can be jumped up through, `springs` bounce you. `blockers` are phase blocker boxes and `drains` are dash drain boxes (maps without them can leave the list out). A flag can have `"type":"any"` (finish flag) or `"type":"trigger"` with a `"key"` (1 to 99); plain checkpoints have no type. Cards, ledges, springs, boosts, blockers and drains can have a `"key"`: they are hidden until a trigger flag with that key is touched. `boosts` are speed boost zones: a box plus `dir` (degrees: 0 right, 90 up, 180 left, 270 down, or the diagonals in between) and `power`, the speed it brings you up to (100 to 2000; running is about 295). Maps without boosts can leave the list out. A card with `"phaseExit"` (`"left"`, `"right"`, `"up"` or `"down"`) always pushes you out that side when you phase into it. A card with `"noWallJump":true` can't be wall jumped, and one with `"noGrapple":true` can't be hooked. A card can have both. The fields are left out on normal cards. `texts` are drawn on the level and don't collide: `x`/`y` is the left end of the line, `size` is 8 to 96, and `text` is up to 80 characters. Ledges are always 12 tall and springs 14 tall. A map holds up to 200 of each kind. Anything loaded from a file, a link or another player is checked first: unknown fields are dropped, numbers are clamped into the level, and broken entries are skipped.
 
 ### Tag variants
 
@@ -281,12 +285,18 @@ Skins are special looks you earn, shown in **Style** under **Skins**. Each is ab
 | **Crispy** (singed, smoking) | Get blown up by the fuse in Hot Potato |
 | **Medic** (nurse cap, red cross) | Unfreeze 10 runners in Freeze Tag (running total) |
 | **Zombie** (green, stitched, red eye) | Infect 10 runners in Infection (running total) |
-| **Architect** (hard hat, blueprint) | Make a map: **Save file** in the level editor, with at least one card and a flag (the editor is developer mode only) |
+| **Architect** (hard hat, blueprint) | Secret. Make a map: **Save file** in the level editor, with at least one card and a flag (the editor is developer mode only, so only map makers get it) |
+| **Bolt** (robot, antenna, scanner visor) | Finish every map in the Bot world |
+| **Rift** (purple, glitching copies, portal ring) | Finish every map in the Warp world |
+| **Spider** (black, legs, red hourglass) | Finish every map in the Grapple world |
+| **Party Pal** (pink, party hat, confetti) | Finish every map in the Community world |
+| **Devil** (the Dev Ghost as a devil) | Secret. Beat every time in `dev-ghosts/best_times.json` |
 
 - What you have earned and the counters (unfrozen, infected, your best streaks) are saved in the browser, and with an account they follow you: skins from every device are added together and counters keep the larger value.
 - If the list of levels or the dev times change later, skins you already earned stay yours.
 - In developer mode every skin can be tried ("Dev preview") without earning it.
-- **Dev Devil** is the developer's own skin: the Dev Ghost in a devil scheme (red, horns, glowing eyes, a spade-tipped tail). It cannot be earned and nothing in the game unlocks it. It is worn only by an account that was **granted** it (see "Granting a skin" below), so you have to be signed in. It is not listed for anyone else, and developer mode does not give it. Other players do see it on you, so they can tell who the dev is.
+- **Secret skins** (Architect and Devil) are not listed in the Style menu, and give no hint, until you have them, so nobody feels cheated by a skin they cannot get. Developer mode cannot preview them either. The racing Dev ghost wears the Devil.
+- **The Devil challenge** reads `dev-ghosts/best_times.json` (a file from **Export times**). You must beat (not tie) every time in it whose map is still in a world with the same layout. A map changed since the file was exported drops out of the challenge until you export again. Without the file, the Devil cannot be earned. A world skin needs at least one map in its world.
 - To add a skin, add one entry to `SKINS` in `skins.js` (its colors, what it adds on top, and how to earn it) and give it a rule in the SKINS AND UNLOCKS section of `engine.js`.
 
 ## Accounts (optional)
@@ -335,6 +345,8 @@ With accounts, a player signs in with Google and their **best times, ghosts, ski
 | `app.js` | Menus (including the Levels screen, the Lobby and the Keys menu), chat, keyboard and key bindings, the fake dashboard, start/stop, the editor toolbar |
 | `maps/` | `worlds.json`, and one folder per world with its maps (`.json`) and a `1-index.json` that lists them in play order |
 | `dev-ghosts/` | The dev ghost files and `1-index.json`, which lists them (see "Dev ghosts and medals") |
+| `build-indexes.mjs` | Rebuilds `maps/worlds.json` and every `1-index.json` from what is in the folders |
+| `.github/workflows/publish.yml` | Publishes the site on every push, after running `build-indexes.mjs` |
 
 The old version with Fight mode and the follow camera is saved in `fight-version/`, for anyone who wants to build on it. It is a full copy of the site: put its files together in one folder to run it.
 
@@ -375,10 +387,11 @@ Then open `http://localhost:8000`. If you don't have Python, run `npx serve` ins
 1. Make sure the folder holds only the files above plus the `maps` and `dev-ghosts` folders. **No screenshots, schedules, photos or anything personal.** Everything uploaded to a public repo is public, and deleting it later doesn't reliably take it back.
 2. On GitHub, click **New repository**. Name it, choose **Public**, and leave "Add a README" unticked.
 3. On the empty repo page, click **uploading an existing file**.
-4. Drag in the individual files and the `maps` and `dev-ghosts` folders (not the folder that holds everything), then click **Commit changes**. Open the `maps` folder in the repo afterwards and check all the map files and `1-index.json` are there.
-5. Go to **Settings → Pages**. Under **Build and deployment**, set Source to **Deploy from a branch**, Branch to `main`, folder to `/ (root)`, and click **Save**.
-6. Wait 1 to 2 minutes. The link appears at the top of that page: `https://YOUR-USERNAME.github.io/REPO-NAME/`.
-7. Open the link, press Ctrl+Shift+R, and test with two devices in the same room.
+4. Drag in the individual files and the `maps` and `dev-ghosts` folders (not the folder that holds everything), then click **Commit changes**. Open the `maps` folder in the repo afterwards and check the map files are there.
+5. Add the publish workflow: click **Add file → Create new file**, type `.github/workflows/publish.yml` as the name, paste in the contents of that file from your folder, and commit. (Folders starting with a dot can be skipped by drag and drop, so this is the reliable way.)
+6. Go to **Settings → Pages**. Under **Build and deployment**, set Source to **GitHub Actions**. Every push now publishes the site, with the map lists rebuilt from the folders. The **Actions** tab shows each run.
+7. Wait 1 to 2 minutes. The link appears at the top of that page: `https://YOUR-USERNAME.github.io/REPO-NAME/`.
+8. Open the link, press Ctrl+Shift+R, and test with two devices in the same room.
 
 To update the site, open a file in the repo, click the pencil icon, edit it and commit. Or use **Add file → Upload files** to replace files. Pages refreshes in about a minute.
 

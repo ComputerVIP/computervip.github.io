@@ -1,0 +1,21 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Looking Glass",
+  "size": [1440, 810],
+  "spawn": {"x":60,"y":810},
+  "cards": [
+    {"x":500,"y":0,"w":40,"h":810,"dim":"a"},
+    {"x":900,"y":0,"w":40,"h":810,"dim":"b"}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "flags": [
+    {"x":1340,"y":810}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":40,"y":700,"text":"A wall can exist in only one world. Flip worlds to walk through it","size":18}
+  ]
+}

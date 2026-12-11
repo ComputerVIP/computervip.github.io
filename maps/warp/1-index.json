@@ -1,6 +1,14 @@
 [
-    "clicky.json",
-    "gas.json",
-    "wat.json",
-    "test.json"
+  "clicky.json",
+  "gas.json",
+  "wat.json",
+  "test.json",
+  "perfection.json",
+  "warprapple.json",
+  "no-jump.json",
+  "block.json",
+  "warp-00001.json",
+  "warp-00002.json",
+  "warp-00003.json",
+  "warp-00004.json"
 ]

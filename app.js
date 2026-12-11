@@ -11,10 +11,10 @@ import {
     LEVEL, EDIT, toDesign, drawLevel, levelSpawn, levelToJson, applyLevel, resetLevel, clearLevel, setLevelName,
     setEditing, setEditorTool, editorPointer, editorDelete, updateSelected, selectedItem,
     MAPS, setBuiltinMaps, selectMap, nextMap, useSavedMap, hasSavedMap, resetRecord, campaign, fmtTime, bestTimeOf,
-    setDevGhosts, medalInfo, DEV_GHOST_OPTS, setDevGhostAutoSave, PF, setGrind, exportRun, medalTimes, setMedal,
+    setDevGhosts, setTargetTimes, medalInfo, DEV_GHOST_OPTS, setDevGhostAutoSave, PF, setGrind, exportRun, medalTimes, setMedal,
     GHOST_SHOW, setGhostShown, exportTimes, importTimes,
     getRecords, hasRecords, mergeRecords, getProgress, mergeProgress, hasLocalData, clearLocalData,
-    setSkin, canWearSkin, ownsSkin, skinProgress, drawSkinPreview, mapMade, setGrants,
+    setSkin, canWearSkin, ownsSkin, skinProgress, drawSkinPreview, mapMade, setGrants, setDevAccount,
     selectedItems, editorCopy, editorCut, editorPaste, editorDuplicate, editorSelectAll, editorSelectNone, editorNudge,
 } from './engine.js';
 import { SKINS, SKIN_BY_ID } from './skins.js';
@@ -233,7 +233,7 @@ function renderLobbies(lobbies, onJoin) {
 }
 
 // ===========================================================================
-// DEVELOPER TOOLS (only when developer mode is on: add ?dev=1 to the link)
+// DEVELOPER TOOLS (only for a developer account, see setDevAccount in engine.js, with ?dev=1 in the link)
 // ===========================================================================
 const DEV_TOGGLES = [
     ['hitboxes', 'Hitboxes'], ['stats', 'Stats'], ['fly', 'Fly'], ['infJumps', 'Infinite jumps'], ['teleport', 'Click to teleport'],
@@ -269,10 +269,19 @@ function buildBotCountUi() {
 }
 let refreshBotCountUi = () => {};
 
+let devUiBuilt = false;
+/** Show or hide the developer tools (called on load and whenever developer mode turns on or off). Built the first time. */
 function setupDevUi() {
-    if (!DEV) return;
-    $('dev-panel').classList.remove('hidden');
-    $('editor-btn').classList.remove('hidden'); // the level editor is developer mode only
+    for (const id of ['dev-panel', 'editor-btn', 'import-times-btn']) $(id).classList.toggle('hidden', !DEV); // the editor and Import are developer mode only
+    if (!DEV) {
+        if (EDIT.on) closeEditor(false);
+        $('dev-panel').querySelectorAll('#dev-toggles input, #dev-sliders input[type=range]').forEach((i) => { if (i.type === 'range') { i.value = 1; i.dispatchEvent(new Event('input')); } else i.checked = false; });
+        delete window.scb;
+        return;
+    }
+    window.scb = { run: exportRun, medals: medalTimes, setMedal };
+    if (devUiBuilt) return;
+    devUiBuilt = true;
     buildBotCountUi();
     const toggles = $('dev-toggles');
     for (const [key, label] of DEV_TOGGLES) {
@@ -291,7 +300,6 @@ function setupDevUi() {
     auto.firstElementChild.addEventListener('change', (e) => setDevGhostAutoSave(e.target.checked));
     toggles.after(auto);
     // Console commands (F12): scb.run(), scb.run('last'), scb.medals(), scb.setMedal('gold'), scb.setMedal('gold', 1.4)
-    window.scb = { run: exportRun, medals: medalTimes, setMedal };
     // Slow motion: the game runs slower, handy for checking a jump or a slide.
     const slow = document.createElement('label');
     slow.className = 'flex items-center gap-1.5 text-[10px] text-slate-300';
@@ -454,7 +462,7 @@ function loadProfile() {
 const profile = loadProfile();
 if (profile.name) G.name = profile.name;
 if (profile.color >= 0) G.paletteIndex = profile.color;
-if (profile.skin && !setSkin(profile.skin) && !SKIN_BY_ID[profile.skin]?.devOnly) profile.skin = ''; // a skin that is not yours (any more) is not worn (a granted one comes back once the account has loaded)
+if (profile.skin && !setSkin(profile.skin) && !SKIN_BY_ID[profile.skin]?.secret) profile.skin = ''; // a skin that is not yours (any more) is not worn (a granted one comes back once the account has loaded)
 const saveProfile = () => { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch (e) { /* storage blocked */ } };
 let cloud = null;
 /** Name, color or keys changed on this device: remember when, and tell the account. */
@@ -489,7 +497,7 @@ function applySettings(s) { // newer settings from the account
 }
 const OWNER_KEY = 'scb-owner'; // which account the times saved on this device belong to
 const cloudAdapter = {
-    getRecords, mergeRecords, getProgress, mergeProgress, hasData: hasLocalData, setGrants,
+    getRecords, mergeRecords, getProgress, mergeProgress, hasData: hasLocalData, setGrants, setDev: setDevAccount,
     clearData: () => { clearLocalData(); profile.skin = ''; saveProfile(); renderSkins(); refreshIdentity(); }, // times, skins and counters (and the worn skin)
     getSettings: () => ({ name: G.name, color: profile.color, binds: JSON.stringify(binds), skin: G.skin }),
     applySettings,
@@ -739,11 +747,11 @@ function renderSkins() {
     skinCanvases = [];
     const worn = G.skin;
     let owned = 0;
-    const shown = SKINS.filter((s) => !s.devOnly || canWearSkin(s.id)); // a dev-only skin is only listed for the account it was granted to
+    const shown = SKINS.filter((s) => !s.secret || canWearSkin(s.id)); // a secret skin is only listed for whoever has it
     for (const sk of [{ id: '', name: 'Regular', how: 'Your own color' }, ...shown]) {
         const mine = sk.id === '' || ownsSkin(sk.id);
         const wearable = sk.id === '' || canWearSkin(sk.id);
-        if (sk.id && mine && !sk.devOnly) owned++;
+        if (sk.id && mine && !sk.secret) owned++;
         const cell = document.createElement('button');
         cell.type = 'button';
         const selected = worn === sk.id;
@@ -758,19 +766,26 @@ function renderSkins() {
         const note = document.createElement('div');
         note.className = `text-[9px] leading-tight ${selected ? 'text-amber-300 font-bold' : wearable ? 'text-slate-400' : 'text-slate-500'}`;
         const prog = sk.id && !mine ? skinProgress(sk.id) : '';
-        note.textContent = selected ? 'Wearing' : sk.devOnly ? 'Tap to wear' : mine ? 'Tap to wear' : wearable ? 'Dev preview' : `${sk.how}${prog ? ' (' + prog + ')' : ''}`;
+        note.textContent = selected ? 'Wearing' : mine ? 'Tap to wear' : wearable ? 'Dev preview' : `${sk.how}${prog ? ' (' + prog + ')' : ''}`;
         if (!mine && sk.id) cell.title = `Locked: ${sk.how}`;
         cell.append(canvas, name, note);
         if (wearable) cell.addEventListener('click', () => { if (setSkin(sk.id)) { touchSettings(); refreshIdentity(); renderSkins(); } });
         grid.appendChild(cell);
     }
-    $('skin-count').textContent = `${owned} of ${SKINS.filter((s) => !s.devOnly).length} earned`;
+    $('skin-count').textContent = `${owned} of ${SKINS.filter((s) => !s.secret).length} earned`;
     drawSkinPictures();
 }
 bridge.grantsChanged = () => { // the account's granted skins arrived (or were taken away by signing out)
     if (!G.skin && profile.skin && setSkin(profile.skin)) { /* a granted skin you were wearing is back */ }
     refreshIdentity();
     renderSkins();
+};
+bridge.devChanged = (on) => { // a developer account signed in (with ?dev=1), or signed out
+    setupDevUi();
+    if (on && !G.skin && profile.skin) setSkin(profile.skin); // a dev-preview skin you were wearing is back
+    refreshIdentity();
+    renderSkins();
+    showToast(on ? 'Developer mode on' : 'Developer mode off');
 };
 bridge.unlocked = (id) => {
     showToast(`New skin: ${SKIN_BY_ID[id].name}! Open Style to wear it.`);
@@ -1068,7 +1083,7 @@ function refreshEditorUi() {
     ED.flagKeyWrap.classList.toggle('hidden', type !== 'trigger');
     if (document.activeElement !== ED.flagKey) ED.flagKey.value = String(f?.key ?? EDIT.flagKey);
     // Objects: the trigger key that makes them appear (empty = always there)
-    const rectItems = items.filter((s) => ['cards', 'ledges', 'springs', 'boosts', 'blockers'].includes(s.kind));
+    const rectItems = items.filter((s) => ['cards', 'ledges', 'springs', 'boosts', 'blockers', 'drains'].includes(s.kind));
     ED.keyRow.classList.toggle('hidden', !rectItems.length);
     const keys = [...new Set(rectItems.map((s) => s.item.key || 0))];
     if (document.activeElement !== ED.key) ED.key.value = keys.length === 1 && keys[0] ? String(keys[0]) : '';
@@ -1113,6 +1128,27 @@ function downloadLevel() {
 
 /** Map and ghost files: always ask the server whether there is a newer copy, so an edited map shows up on a normal reload. */
 const FRESH = { cache: 'no-cache' };
+// Dropping a file into a folder is enough. On the published site, the list files are rebuilt from the folders before
+// publishing (build-indexes.mjs). On your own computer (localhost), the folders are read here instead, through the
+// local server's folder listing, so a new map or ghost shows up on the next reload. Names starting with _ are skipped.
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+const SKIP_FILE = /^(_|1-index\.json$|index\.json$|best_times\.json$)/;
+/** localhost only: the .json files and the folders inside a folder, or null when there is no listing. */
+async function folderListing(dir) {
+    if (!LOCAL) return null;
+    try {
+        const r = await fetch(`${dir}/`, FRESH);
+        if (!r.ok || !/html/.test(r.headers.get('content-type') || '')) return null;
+        const links = [...(await r.text()).matchAll(/href="([^"?#]+)"/g)].map((m) => { try { return decodeURIComponent(m[1]); } catch (e) { return ''; } });
+        return {
+            files: links.filter((f) => /^[\w .\-]+\.json$/.test(f) && !SKIP_FILE.test(f)),
+            dirs: links.filter((d) => /^[\w\-]+\/$/.test(d) && !d.startsWith('_')).map((d) => d.slice(0, -1)),
+        };
+    } catch (e) { return null; }
+}
+/** The listed names that still exist, in their order, then any new ones, sorted (like build-indexes.mjs). */
+const withNew = (listed, found) => (found ? [...listed.filter((f) => found.includes(f)), ...found.filter((f) => !listed.includes(f)).sort()] : listed);
+const titleOf = (folder) => folder.split(/[-_\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 /** The maps in the maps folder. maps/worlds.json lists the worlds in order ([{ "folder": "tutorial", "name": "Tutorial" }, ...]),
  *  and each world's folder has its own 1-index.json (index.json also works) listing its level files in play order.
  *  Without worlds.json, the maps folder's own 1-index.json is read as a single world (the older layout). */
@@ -1134,13 +1170,18 @@ async function loadBuiltinMaps() {
     };
     try {
         const worlds = [];
-        const listed = await getJson('maps/worlds.json').catch(() => null);
+        let listed = await getJson('maps/worlds.json').catch(() => null);
+        const top = await folderListing('maps');
+        if (top?.dirs.length) { // localhost: every world folder, new ones at the end
+            const known = Array.isArray(listed) ? listed.filter((w) => top.dirs.includes(w?.folder)) : [];
+            listed = [...known, ...top.dirs.filter((d) => !known.some((w) => w.folder === d)).sort().map((d) => ({ folder: d, name: titleOf(d) }))];
+        }
         if (Array.isArray(listed)) {
             for (const w of listed.slice(0, 12)) {
                 if (typeof w?.folder !== 'string' || !/^[\w\-]+$/.test(w.folder)) continue; // a plain folder name only
                 const dir = `maps/${w.folder}`;
                 const names = await getJson(`${dir}/1-index.json`, `${dir}/index.json`).catch(() => null);
-                worlds.push({ name: String(w.name || w.folder), maps: await loadList(dir, names) });
+                worlds.push({ name: String(w.name || w.folder), maps: await loadList(dir, withNew(Array.isArray(names) ? names : [], (await folderListing(dir))?.files)) });
             }
         } else {
             const names = await getJson('maps/1-index.json', 'maps/index.json');
@@ -1155,8 +1196,10 @@ async function loadDevGhosts() {
     try {
         let res = await fetch('dev-ghosts/1-index.json', FRESH);
         if (!res.ok) res = await fetch('dev-ghosts/index.json', FRESH); // the older name
-        if (!res.ok) return;
-        const names = await res.json();
+        const found = (await folderListing('dev-ghosts'))?.files;
+        if (!res.ok && !found) return;
+        const listed = res.ok ? await res.json() : [];
+        const names = withNew(Array.isArray(listed) ? listed : [], found);
         const list = [];
         for (const file of (Array.isArray(names) ? names : []).slice(0, 200)) {
             if (typeof file !== 'string' || !/^[\w .\-]+\.json$/.test(file)) continue; // plain file names only
@@ -1167,6 +1210,13 @@ async function loadDevGhosts() {
         }
         setDevGhosts(list);
     } catch (e) { /* no dev ghosts: no medals */ }
+}
+/** The times to beat for the secret skin (dev-ghosts/best_times.json, from Export times). Without the file, nothing unlocks it. */
+async function loadTargetTimes() {
+    try {
+        const r = await fetch('dev-ghosts/best_times.json', FRESH);
+        if (r.ok) setTargetTimes(await r.json());
+    } catch (e) { /* no file: no challenge */ }
 }
 /** Developer mode: download a new dev ghost file. */
 function saveGhostFile(data, name) {
@@ -1281,8 +1331,7 @@ const showGhostState = () => { for (const [k, [id, name]] of Object.entries(ghos
 for (const [k, [id]] of Object.entries(ghostButtons)) on(id, 'click', () => { setGhostShown(k, !GHOST_SHOW[k]); showGhostState(); });
 showGhostState();
 on('export-times-btn', 'click', () => showToast(exportTimes()));
-if (DEV) {
-    $('import-times-btn').classList.remove('hidden');
+{ // the button only shows in developer mode (setupDevUi), and importTimes checks too
     on('import-times-btn', 'click', () => $('import-times-file').click());
     on('import-times-file', 'change', async (e) => {
         for (const file of [...e.target.files].slice(0, 20)) {
@@ -1407,7 +1456,7 @@ window.addEventListener('load', () => {
     setBotLevel(G.botLevel);
     setBotRoleUi();
     setNetStatus('idle', 'Cross-device WebSocket & WebRTC ready');
-    loadBuiltinMaps().then(loadDevGhosts).then(() => {
+    loadBuiltinMaps().then(loadDevGhosts).then(loadTargetTimes).then(() => {
         const mapLink = new URLSearchParams(location.search).get('map'); // ?map=maps/mine.json loads a level file
         if (mapLink) loadMapFromUrl(mapLink);
     });

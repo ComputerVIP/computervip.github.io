@@ -32,11 +32,12 @@ export async function firebaseBackend(config) {
         signOut: () => A.signOut(auth),
         async getSettings() { const s = await F.getDoc(profile()); return s.exists() ? s.data() : null; },
         setSettings: (d) => F.setDoc(profile(), d),
-        /** Skins the project owner granted this account (the grants collection; players can read but not write it). */
+        /** What the project owner gave this account (the grants collection; players can read but not write it):
+         *  skins (a list of skin ids) and dev (developer mode, when the document has "dev": 1). */
         async getGrants() {
             const s = await F.getDoc(F.doc(db, 'grants', auth.currentUser.uid));
-            const v = s.exists() ? s.data()?.skins : null;
-            return Array.isArray(v) ? v : typeof v === 'string' ? [v] : [];
+            const d = (s.exists() && s.data()) || {};
+            return { skins: Array.isArray(d.skins) ? d.skins : typeof d.skins === 'string' ? [d.skins] : [], dev: d.dev === 1 || d.dev === true || d.dev === '1' };
         },
         async getProgress() { const s = await F.getDoc(progress()); return s.exists() ? s.data() : null; },
         setProgress: (d) => F.setDoc(progress(), d),
@@ -62,7 +63,7 @@ export async function firebaseBackend(config) {
 /**
  * The sync logic, kept apart from Firebase so it can be tested with a stand-in backend.
  *   loadBackend()  gives the backend (see firebaseBackend)
- *   adapter        the game's side: getRecords, mergeRecords, getProgress, mergeProgress, hasData, clearData, setGrants,
+ *   adapter        the game's side: getRecords, mergeRecords, getProgress, mergeProgress, hasData, clearData, setGrants, setDev,
  *                  getSettings, applySettings, settingsAt, getOwner, setOwner, confirm, toast
  *   onStatus(status, user, detail)  status is 'signed-out' | 'syncing' | 'synced' | 'error'
  */
@@ -79,7 +80,12 @@ export function createCloud({ loadBackend, adapter, onStatus = () => {} }) {
         const remote = await backend.getRecords();
         const { push } = adapter.mergeRecords(remote);
         const mine = adapter.getRecords();
-        for (const key of push) if (mine[key]) await backend.setRecord(key, mine[key]);
+        let failed = 0;
+        for (const key of push) { // one at a time: a record the database refuses does not stop the others
+            if (!mine[key]) continue;
+            try { await backend.setRecord(key, mine[key]); } catch (e) { failed++; console.warn(`Could not save the record ${key} to the account`, e?.code || e); }
+        }
+        return failed;
     }
     /** Skins and counters: unlocks are added together, counters keep the larger value. */
     async function syncProgress() {
@@ -94,7 +100,7 @@ export function createCloud({ loadBackend, adapter, onStatus = () => {} }) {
     }
     async function onUser(u) {
         user = u;
-        if (!u) { try { localStorage.removeItem(WAS_SIGNED_IN); } catch (e) { /* ignore */ } adapter.setGrants([]); status('signed-out'); return; }
+        if (!u) { try { localStorage.removeItem(WAS_SIGNED_IN); } catch (e) { /* ignore */ } adapter.setGrants([]); adapter.setDev?.(false); status('signed-out'); return; }
         try { localStorage.setItem(WAS_SIGNED_IN, '1'); } catch (e) { /* ignore */ }
         status('syncing');
         const owner = adapter.getOwner();
@@ -103,11 +109,15 @@ export function createCloud({ loadBackend, adapter, onStatus = () => {} }) {
             if (!add) adapter.clearData();
         }
         adapter.setOwner(u.uid);
-        await syncRecords();
+        const failed = await syncRecords();
         await syncProgress(); // before the settings, so a worn skin is already yours
-        try { adapter.setGrants(await backend.getGrants()); } catch (e) { adapter.setGrants([]); console.warn('Could not read the skins granted to this account (is firestore.rules published?)', e?.code || e); }
+        let grants = { skins: [], dev: false };
+        try { const g = await backend.getGrants(); grants = Array.isArray(g) ? { skins: g, dev: false } : { skins: g?.skins || [], dev: !!g?.dev }; } catch (e) { console.warn('Could not read what was granted to this account (is firestore.rules published?)', e?.code || e); }
+        adapter.setGrants(grants.skins);
+        adapter.setDev?.(grants.dev);
         await syncSettings();
-        status('synced');
+        if (failed) status('error', `${failed} time${failed === 1 ? '' : 's'} could not be saved to the account (is firestore.rules published?)`);
+        else status('synced');
     }
     const api = {
         get user() { return user; },

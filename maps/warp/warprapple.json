@@ -1,0 +1,20 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Warprapple",
+  "size": [1440, 810],
+  "spawn": {"x":290,"y":500},
+  "cards": [
+    {"x":270,"y":500,"w":160,"h":50,"dim":"both","noGrapple":true},
+    {"x":510,"y":190,"w":260,"h":130,"dim":"b"}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "blockers": [],
+  "flags": [
+    {"x":630,"y":270}
+  ],
+  "pickups": [],
+  "texts": []
+}

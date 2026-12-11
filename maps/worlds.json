@@ -14,5 +14,9 @@
   {
     "folder": "grapple",
     "name": "Grapple"
+  },
+  {
+    "folder": "community",
+    "name": "Community"
   }
 ]
