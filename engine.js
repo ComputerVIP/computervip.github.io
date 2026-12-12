@@ -2150,6 +2150,8 @@ export const MAPS = { list: [{ name: LEVEL.data.name, level: defaultLevel(), wor
 // browser. Change anything about a map's layout and it is a different map with no time yet. Names and text
 // are decoration and do not count.
 const RECORDS_KEY = 'scb-records';
+const RECORD_KEY = /^[a-z0-9]{1,10}\.\d{1,6}$/; // a layout key (defined before RECORDS: loadRecords needs it straight away)
+const EXTRA_RECORDS = 80; // times kept for maps that are not in a world (your own maps, old layouts): the newest ones
 const RECORDS = loadRecords();
 syncRecord(); // load this map's best time and ghost
 
@@ -2228,7 +2230,6 @@ export function mapKey(L = LEVEL.data) {
     return hashString(s).toString(36) + '.' + s.length;
 }
 
-const RECORD_KEY = /^[a-z0-9]{1,10}\.\d{1,6}$/;
 /** One saved record, checked: anything from storage or from an account goes through this. null if it is not usable. */
 function cleanRecord(key, rec) {
     if (!RECORD_KEY.test(key) || !rec || typeof rec !== 'object') return null;
@@ -2243,11 +2244,14 @@ function loadRecords() {
     const out = {};
     try {
         const raw = JSON.parse(localStorage.getItem(RECORDS_KEY) || '{}');
-        for (const [key, rec] of Object.entries(raw).slice(0, 100)) { // anything odd in storage is ignored
+        for (const [key, rec] of Object.entries(raw).slice(0, 500)) { // anything odd in storage is ignored
             const r = cleanRecord(key, rec);
             if (r) out[key] = r;
         }
-    } catch (e) { /* no storage, or it holds garbage: start empty */ }
+    } catch (e) { // no storage, or it could not be read: start empty, but keep a copy so the next save does not lose it
+        console.warn('Could not read the saved times', e);
+        try { const raw = localStorage.getItem(RECORDS_KEY); if (raw) localStorage.setItem(`${RECORDS_KEY}-backup`, raw); } catch (e2) { /* storage blocked */ }
+    }
     return out;
 }
 // --- accounts: the app (cloud.js) copies records to and from an account; the faster time always wins ----------
@@ -2277,10 +2281,10 @@ export function clearRecords() {
 }
 
 function saveRecords() {
-    const keep = new Set(MAPS.list.map((m) => mapKey(m.level))); // the campaign's times are never dropped
-    const keys = Object.keys(RECORDS);
-    if (keys.length > 60) { // maps from the editor pile up: drop the oldest of those
-        keys.filter((k) => !keep.has(k)).sort((a, b) => RECORDS[a].at - RECORDS[b].at).slice(0, keys.length - 60).forEach((k) => delete RECORDS[k]);
+    if (MAPS.loaded) { // (before the worlds have loaded it is not known which maps are in them, so nothing is dropped)
+        const keep = new Set(MAPS.list.map((m) => mapKey(m.level))); // times for maps in a world are never dropped
+        const extra = Object.keys(RECORDS).filter((k) => !keep.has(k)); // maps from the editor and old layouts pile up: keep the newest
+        extra.sort((a, b) => RECORDS[b].at - RECORDS[a].at).slice(EXTRA_RECORDS).forEach((k) => delete RECORDS[k]);
     }
     try { localStorage.setItem(RECORDS_KEY, JSON.stringify(RECORDS)); } catch (e) { /* storage full or blocked */ }
 }
