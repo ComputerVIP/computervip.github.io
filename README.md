@@ -127,11 +127,17 @@ The Platformer does not use the page. It plays on its own level, drawn on the sc
 
 ### Hiding ghosts, exporting and importing times
 
-In the Levels box, **Dev: on/off** and **Mine: on/off** hide or show the Dev ghost and your own best-run ghost (nothing is deleted). **Export times** downloads every best time with its ghost as `super-class-bros-times.json`. In developer mode, **Import** loads that file, or a single ghost file (a dev ghost, or a run from `scb.run()`), and keeps whichever time is faster.
+In the Levels box, **Dev**, **Mine** and **Rivals** (on/off) hide or show the Dev ghost, your own best-run ghost and your rivals' ghosts (nothing is deleted).
+
+- **Import rival** (everyone): pick a times file from a friend, or a single ghost file, and their runs race you as ghosts, labeled with their name and time. The Levels list shows the fastest rival on each level ("vs Ryan 0.99s"). Your own times, ghosts, medals and skins are never changed by it. Up to 5 rivals are kept in the browser. Importing the same rival again replaces their old runs, and clicking a rival's name under the buttons stops racing them. A rival is named after the player saved in the file, or else the file name.
+- **Export times** (everyone): downloads every best time with its ghost as `super-class-bros-times-<your name>.json`, with your name inside, so whoever imports it sees who they are racing.
+- **Restore times** (developer mode): loads a times file or a ghost file as your own times, keeping whichever time is faster. Use it to get back times lost from a browser.
 
 ### Dev ghosts and medals
 
 The `dev-ghosts` folder holds the developer's best run on each level, one file per level, listed in `dev-ghosts/1-index.json`. A file only counts for the exact layout it was recorded on, so after you change a map its old dev ghost is ignored.
+
+**Only some worlds have dev times.** In `maps/worlds.json`, a world with `"devTimes": true` (Tutorial and Bot) has the Dev ghost and medals. Every other world (`"devTimes": false`, or no setting, which is what a new folder gets) has neither, even if a ghost file matches one of its maps, and **Auto-save** never saves a dev ghost there. Only these worlds count for the Gold Medalist and Dev Ghost skins.
 
 - **Medals**: a level with a dev ghost has medal times based on the dev time: 🥉 Bronze (1.7x), 🥈 Silver (1.35x), 🥇 Gold (1.15x), and ★ Dev for beating it. The HUD and the Levels list show the medal you have and the next one to aim for.
 - **The Dev ghost and the dev time stay hidden until you beat the Gold time.** Then a gold Dev ghost races you alongside your own Best ghost, until you beat the dev time; after that only your own ghost shows. This way the dev's times never put new players off.
@@ -295,6 +301,10 @@ Skins are special looks you earn, shown in **Style** under **Skins**. Each is ab
 | **Rift** (purple, glitching copies, portal ring) | Finish every map in the Warp world |
 | **Spider** (black, legs, red hourglass) | Finish every map in the Grapple world |
 | **Party Pal** (pink, party hat, confetti) | Finish every map in the Community world |
+| **Comet** (blue, fiery tail, spinning star) | Slingshot off a rope at 1000 or more speed (Platformer) |
+| **Prodigy** (purple, gold crown, gem) | Get a Gold time (or better) on your first finish of a level |
+| **Anchor** (navy sailor, white anchor) | Get a Gold time (or better) without dashing once (the rope slingshot counts as a dash) |
+| **Short Stack** (pancakes on the head) | Chain 4 slide stacks in a row, which is the top slide speed |
 | **Devil** (the Dev Ghost as a devil) | Secret. Beat every time in `dev-ghosts/best_times.json` |
 
 - What you have earned and the counters (unfrozen, infected, your best streaks) are saved in the browser, and with an account they follow you: skins from every device are added together and counters keep the larger value.

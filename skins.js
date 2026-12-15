@@ -330,6 +330,70 @@ export const SKINS = [
         },
     },
     {
+        id: 'comet', name: 'Comet', how: 'Slingshot off a rope at 1000+ speed (Platformer)',
+        colors: { body: '#0ea5e9', hat: '#0369a1', scarf: '#f97316' }, top: 3,
+        before(c, g) { // a fiery tail streaming out behind
+            const { hx, hy, f, t } = g;
+            for (let i = 0; i < 5; i++) {
+                const ph = (t * 0.004 + i / 5) % 1, len = 4 + i * 2.4;
+                c.fillStyle = `rgba(${i < 2 ? '254, 240, 138' : '249, 115, 22'}, ${0.75 - i * 0.12})`;
+                dot(c, hx - f * len, hy - 1 + Math.sin(ph * TAU + i) * 1.1, 2.6 - i * 0.35);
+            }
+        },
+        draw(c, g) {
+            const { hx, hy, f, cx, y, t } = g;
+            c.fillStyle = '#fef08a'; // a star on the cap, spinning
+            c.beginPath();
+            for (let i = 0; i < 10; i++) { const a = t * 0.004 + (i * Math.PI) / 5, rr = i % 2 ? 1 : 2.4; c.lineTo(hx + f * 0.5 + Math.cos(a) * rr, hy - 4.6 + Math.sin(a) * rr); }
+            c.closePath(); c.fill();
+            if (!g.sliding) { c.strokeStyle = '#bae6fd'; c.lineWidth = 1; c.beginPath(); c.moveTo(cx - f * 3.5, y + 8); c.lineTo(cx + f * 2.5, y + 8); c.moveTo(cx - f * 3.5, y + 11); c.lineTo(cx + f * 1.5, y + 11); c.stroke(); } // speed lines
+        },
+    },
+    {
+        id: 'prodigy', name: 'Prodigy', how: 'Get a Gold time on the first finish of a level',
+        colors: { body: '#7c3aed', hat: '#5b21b6', scarf: '#fbbf24' }, top: 4, pad: 7,
+        draw(c, g) {
+            const { hx, hy, f, cx, y, t } = g;
+            c.fillStyle = '#fbbf24'; c.strokeStyle = '#b45309'; c.lineWidth = 0.6; // a little crown
+            c.beginPath(); c.moveTo(hx - 4, hy - 4); c.lineTo(hx - 4, hy - 8); c.lineTo(hx - 2, hy - 6); c.lineTo(hx, hy - 9); c.lineTo(hx + 2, hy - 6); c.lineTo(hx + 4, hy - 8); c.lineTo(hx + 4, hy - 4); c.closePath(); c.fill(); c.stroke();
+            c.fillStyle = '#ef4444'; dot(c, hx, hy - 5.4, 0.8);
+            if (!g.sliding) { c.fillStyle = '#fde68a'; c.beginPath(); c.moveTo(cx, y + 6.5); c.lineTo(cx + 1.6, y + 9.2); c.lineTo(cx, y + 11.9); c.lineTo(cx - 1.6, y + 9.2); c.closePath(); c.fill(); } // a gem on the chest
+            if (Math.sin(t * 0.005) > 0.7) { c.fillStyle = '#fffbeb'; c.fillRect(hx + f * 5.5, hy - 9, 1, 3.4); c.fillRect(hx + f * 5.5 - 1.2, hy - 7.8, 3.4, 1); } // a sparkle
+        },
+    },
+    {
+        id: 'anchor', name: 'Anchor', how: 'Get a Gold time without dashing once',
+        colors: { body: '#1e3a8a', hat: '#f8fafc', scarf: '#dc2626' }, top: 2, hideHat: true,
+        draw(c, g) {
+            const { hx, hy, f, cx, y } = g;
+            c.fillStyle = '#f8fafc'; c.strokeStyle = '#94a3b8'; c.lineWidth = 0.6; // a sailor cap
+            c.beginPath(); c.ellipse(hx, hy - 3.2, 5.6, 2.2, 0, Math.PI, 0); c.fill(); c.stroke();
+            c.fillRect(hx - 5.4, hy - 3.4, 10.8, 1.6);
+            c.fillStyle = '#1e3a8a'; c.fillRect(hx - 5.4, hy - 2.2, 10.8, 0.9);
+            if (!g.sliding) { // a white anchor on the chest
+                c.strokeStyle = '#f8fafc'; c.lineWidth = 1;
+                c.beginPath(); c.moveTo(cx, y + 6); c.lineTo(cx, y + 12); c.moveTo(cx - 1.8, y + 7.4); c.lineTo(cx + 1.8, y + 7.4); c.stroke();
+                c.beginPath(); c.arc(cx, y + 9.6, 2.6, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
+            }
+        },
+    },
+    {
+        id: 'pancake', name: 'Short Stack', how: 'Chain 4 slide stacks in a row (top slide speed)',
+        colors: { body: '#d97706', hat: '#b45309', scarf: '#78350f' }, top: 6, pad: 7, hideHat: true,
+        draw(c, g) {
+            const { hx, hy, t } = g;
+            for (let i = 0; i < 3; i++) { // three pancakes on the head
+                const py = hy - 1.6 - i * 2.4;
+                c.fillStyle = '#f59e0b'; c.beginPath(); c.ellipse(hx, py, 5.6 - i * 0.3, 1.5, 0, 0, TAU); c.fill();
+                c.fillStyle = '#fcd34d'; c.beginPath(); c.ellipse(hx, py - 0.5, 5.2 - i * 0.3, 0.9, 0, 0, TAU); c.fill();
+            }
+            c.fillStyle = '#fef3c7'; c.fillRect(hx - 1.4, hy - 8.8, 2.8, 1.6); // butter
+            c.fillStyle = '#92400e'; // syrup dripping down the side
+            const d = 1 + (Math.sin(t * 0.003) + 1) * 1.1;
+            c.beginPath(); c.roundRect(hx + 3.6, hy - 6.4, 1.2, 3 + d, 0.6); c.fill();
+        },
+    },
+    {
         // The Dev Ghost, but a devil. Secret: earned by beating every time in dev-ghosts/best_times.json (see
         // setTargetTimes in engine.js), or granted to an account by the project owner (the grants collection, see
         // firestore.rules). The racing Dev ghost wears it too.

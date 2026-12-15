@@ -325,10 +325,6 @@
                     <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: No, you are not required to. Your progress is saved through your Google account, so any skins gained without an account will be saved to your computer locally, not to your account. This is the downside of deployment with pages, but it works.</p>
                 </details>
                 <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
-                    <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: What is the &quot;Export Times&quot;?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
-                    <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: This is right now a feature in development, soon you can chase your friends' ghosts and compete with them.</p>
-                </details>
-                <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
                     <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: I finished the platformer completely, now what?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
                     <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: Beat it faster, that's what this game is, speedrunning. I especially recommend Ryan's "Max Control" level. There is one super cool route that requires 2 frame-perfect inputs that gets around 7.5 seconds if done well (I think, I've been trying it for 3 hours total, I've gotten very close, but fumbled the bag).</p>
                 </details>
@@ -347,10 +343,13 @@
             <span class="text-slate-400">Ghosts</span>
             <button id="ghost-dev-btn" type="button" title="Show or hide the Dev ghost" class="px-2 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 font-semibold text-slate-200 cursor-pointer">Dev: on</button>
             <button id="ghost-best-btn" type="button" title="Show or hide the ghost of your best run" class="px-2 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 font-semibold text-slate-200 cursor-pointer">Mine: on</button>
-            <button id="export-times-btn" type="button" title="Download every best time and ghost as one file" class="px-2 py-1 rounded-full bg-blue-700/70 hover:bg-blue-600 border border-blue-500 font-semibold text-blue-100 cursor-pointer">Export times</button>
-            <button id="import-times-btn" type="button" title="Developer mode: load a times file or a ghost file" class="hidden px-2 py-1 rounded-full bg-amber-700/60 hover:bg-amber-600 border border-amber-500 font-semibold text-amber-100 cursor-pointer">Import</button>
+            <button id="ghost-rivals-btn" type="button" title="Show or hide your rivals' ghosts" class="px-2 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 font-semibold text-slate-200 cursor-pointer">Rivals: on</button>
+            <button id="import-rival-btn" type="button" title="Load a friend's times file (or a ghost file) and race their runs as ghosts. Your own times are not changed." class="px-2 py-1 rounded-full bg-teal-700/70 hover:bg-teal-600 border border-teal-500 font-semibold text-teal-100 cursor-pointer">Import rival</button>
+            <button id="export-times-btn" type="button" title="Download every best time and ghost as one file, to send to friends: they race you with Import rival" class="px-2 py-1 rounded-full bg-blue-700/70 hover:bg-blue-600 border border-blue-500 font-semibold text-blue-100 cursor-pointer">Export times</button>
+            <button id="import-times-btn" type="button" title="Developer mode: load a times file or a ghost file as your own times (the faster time is kept)" class="hidden px-2 py-1 rounded-full bg-amber-700/60 hover:bg-amber-600 border border-amber-500 font-semibold text-amber-100 cursor-pointer">Restore times</button>
             <input id="import-times-file" type="file" accept=".json,application/json" multiple class="hidden">
         </div>
+        <div id="rivals-list" class="hidden mt-1.5 flex flex-wrap gap-1" title="Your rivals (click one to stop racing them)"></div>
         <p class="mt-1 text-[10px] text-slate-400 leading-snug">Your best time on each level is saved in this browser. The campaign total is your best times added together.</p>
     </div>
 

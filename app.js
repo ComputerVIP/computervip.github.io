@@ -12,7 +12,7 @@ import {
     setEditing, setEditorTool, editorPointer, editorDelete, updateSelected, selectedItem,
     MAPS, setBuiltinMaps, selectMap, nextMap, useSavedMap, hasSavedMap, resetRecord, campaign, fmtTime, bestTimeOf,
     setDevGhosts, setTargetTimes, medalInfo, DEV_GHOST_OPTS, setDevGhostAutoSave, PF, setGrind, PRACTICE, setPractice, setCheckpoint, clearCheckpoint, restoreCheckpoint, CAM, setCameraZoom, exportRun, medalTimes, setMedal,
-    GHOST_SHOW, setGhostShown, exportTimes, importTimes,
+    GHOST_SHOW, setGhostShown, exportTimes, importTimes, RIVALS, importRival, removeRival, rivalTimes,
     getRecords, hasRecords, mergeRecords, getProgress, mergeProgress, hasLocalData, clearLocalData,
     setSkin, canWearSkin, ownsSkin, skinProgress, drawSkinPreview, mapMade, setGrants, setDevAccount, flipAction, MOVE_IDS, setLevelMoves,
     selectedItems, editorCopy, editorCut, editorPaste, editorDuplicate, editorSelectAll, editorSelectNone, editorNudge,
@@ -272,7 +272,7 @@ let refreshBotCountUi = () => {};
 let devUiBuilt = false;
 /** Show or hide the developer tools (called on load and whenever developer mode turns on or off). Built the first time. */
 function setupDevUi() {
-    for (const id of ['dev-panel', 'editor-btn', 'import-times-btn']) $(id).classList.toggle('hidden', !DEV); // the editor and Import are developer mode only
+    for (const id of ['dev-panel', 'editor-btn', 'import-times-btn']) $(id).classList.toggle('hidden', !DEV); // the editor and Restore times are developer mode only
     if (!DEV) {
         if (EDIT.on) closeEditor(false);
         $('dev-panel').querySelectorAll('#dev-toggles input, #dev-sliders input[type=range]').forEach((i) => { if (i.type === 'range') { i.value = 1; i.dispatchEvent(new Event('input')); } else i.checked = false; });
@@ -318,6 +318,21 @@ function setupDevUi() {
 // ===========================================================================
 // LEVELS (Platformer): the level list with your best times, and the campaign total
 // ===========================================================================
+/** The imported rivals, each with a button to remove them. */
+function renderRivals() {
+    const box = $('rivals-list');
+    box.innerHTML = '';
+    box.classList.toggle('hidden', !RIVALS.length);
+    RIVALS.forEach((r, i) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.title = `Stop racing ${r.name}`;
+        chip.className = 'px-2 py-0.5 rounded-full bg-teal-900/60 hover:bg-rose-700 border border-teal-600 text-[10px] font-semibold text-teal-100 cursor-pointer';
+        chip.textContent = `${r.name} ×`;
+        chip.addEventListener('click', () => { removeRival(i); renderLevels(); });
+        box.appendChild(chip);
+    });
+}
 function renderLevels() {
     if (el.levels.classList.contains('hidden')) return;
     const c = campaign();
@@ -361,6 +376,7 @@ function renderLevels() {
         if (mi.next && (mi.next.id !== 'dev' || mi.seeDev)) s += `  next ${mi.next.icon} ${fmtTime(mi.next.time)}`;
         return s;
     };
+    const rivalNote = (level) => { const r = rivalTimes(level)[0]; return r ? `  vs ${r.name} ${fmtTime(r.time)}` : ''; };
     for (const w of MAPS.worlds) { // a heading for each world, then its levels
         const rows = c.rows.slice(w.start, w.start + w.count);
         const head = document.createElement('div');
@@ -372,7 +388,7 @@ function renderLevels() {
         rows.forEach((row, k) => {
             const i = w.start + k;
             addRow(
-                `${k + 1}. ${row.name}`, (row.best !== null ? `Best ${fmtTime(row.best)}` : 'No time yet') + medalNote(MAPS.list[i].level, row.best), row.best !== null, MAPS.index === i, 'Play',
+                `${k + 1}. ${row.name}`, (row.best !== null ? `Best ${fmtTime(row.best)}` : 'No time yet') + medalNote(MAPS.list[i].level, row.best) + rivalNote(MAPS.list[i].level), row.best !== null, MAPS.index === i, 'Play',
                 () => selectMap(i),
                 row.best !== null ? () => { if (sure(`Forget your best time for ${row.name}?`)) { resetRecord(MAPS.list[i].level); renderLevels(); } } : null,
             );
@@ -382,6 +398,7 @@ function renderLevels() {
         const mineBest = MAPS.index === -1 ? bestTimeOf(LEVEL.data) : null;
         addRow(`Your map: ${MAPS.index === -1 ? LEVEL.data.name : 'saved'}`, mineBest !== null ? `Best ${fmtTime(mineBest)}` : 'Made in the level editor or loaded from a file', mineBest !== null, MAPS.index === -1, 'Play', () => useSavedMap(), null);
     }
+    renderRivals();
     el.levelTotal.textContent = c.sum !== null ? `Campaign total: ${fmtTime(c.sum)}` : `Campaign: ${c.done} of ${c.total} levels finished`;
 }
 
@@ -1184,7 +1201,7 @@ async function loadBuiltinMaps() {
                 if (typeof w?.folder !== 'string' || !/^[\w\-]+$/.test(w.folder)) continue; // a plain folder name only
                 const dir = `maps/${w.folder}`;
                 const names = await getJson(`${dir}/1-index.json`, `${dir}/index.json`).catch(() => null);
-                worlds.push({ name: String(w.name || w.folder), maps: await loadList(dir, withNew(Array.isArray(names) ? names : [], (await folderListing(dir))?.files)) });
+                worlds.push({ name: String(w.name || w.folder), devTimes: w.devTimes === true, maps: await loadList(dir, withNew(Array.isArray(names) ? names : [], (await folderListing(dir))?.files)) });
             }
         } else {
             const names = await getJson('maps/1-index.json', 'maps/index.json');
@@ -1359,18 +1376,22 @@ window.addEventListener('contextmenu', (e) => {
 });
 on('levels-btn', 'click', () => { if (togglePopover('levels')) renderLevels(); });
 // Ghosts: show or hide each one, export every time, (developer mode) import a times file or ghost file
-const ghostButtons = { dev: ['ghost-dev-btn', 'Dev'], best: ['ghost-best-btn', 'Mine'] };
+const ghostButtons = { dev: ['ghost-dev-btn', 'Dev'], best: ['ghost-best-btn', 'Mine'], rivals: ['ghost-rivals-btn', 'Rivals'] };
 const showGhostState = () => { for (const [k, [id, name]] of Object.entries(ghostButtons)) { $(id).textContent = `${name}: ${GHOST_SHOW[k] ? 'on' : 'off'}`; $(id).classList.toggle('opacity-60', !GHOST_SHOW[k]); } };
 for (const [k, [id]] of Object.entries(ghostButtons)) on(id, 'click', () => { setGhostShown(k, !GHOST_SHOW[k]); showGhostState(); });
 showGhostState();
 on('export-times-btn', 'click', () => showToast(exportTimes()));
-{ // the button only shows in developer mode (setupDevUi), and importTimes checks too
-    on('import-times-btn', 'click', () => $('import-times-file').click());
+{ // Import rival: anyone, races the file's runs as ghosts. Restore times (developer mode only): the file's times become your own.
+    let importAs = 'rival';
+    const pick = (as) => { importAs = as; $('import-times-file').click(); };
+    on('import-rival-btn', 'click', () => pick('rival'));
+    on('import-times-btn', 'click', () => pick('times'));
     on('import-times-file', 'change', async (e) => {
         for (const file of [...e.target.files].slice(0, 20)) {
             try {
                 if (file.size > 5e6) throw new Error('too big');
-                showToast(`${file.name}: ${importTimes(JSON.parse(await file.text()))}`);
+                const raw = JSON.parse(await file.text());
+                showToast(importAs === 'times' ? `${file.name}: ${importTimes(raw)}` : importRival(raw, file.name.replace(/\.json$/i, '').replace(/^super-class-bros-times-?/, '')));
             } catch (err) { showToast(`${file.name}: not a usable file.`); }
         }
         e.target.value = '';

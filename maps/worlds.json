@@ -1,22 +1,27 @@
 [
   {
     "folder": "tutorial",
-    "name": "Tutorial"
+    "name": "Tutorial",
+    "devTimes": true
   },
   {
     "folder": "bot",
-    "name": "Bot"
+    "name": "Bot",
+    "devTimes": true
   },
   {
     "folder": "warp",
-    "name": "Warp"
+    "name": "Warp",
+    "devTimes": false
   },
   {
     "folder": "grapple",
-    "name": "Grapple"
+    "name": "Grapple",
+    "devTimes": false
   },
   {
     "folder": "community",
-    "name": "Community"
+    "name": "Community",
+    "devTimes": false
   }
 ]

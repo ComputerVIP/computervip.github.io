@@ -661,6 +661,7 @@ function startSlide(r, chain) {
     r.slideTime = SLIDE.DURATION;
     r.slideAge = 0;
     r.slideStack = chain ? Math.min(r.slideStack + 1, SLIDE.MAX_STACK) : 0;
+    if (chain && r === local && pfOn() && r.slideStack >= PANCAKE_STACKS) unlockSkin('pancake');
     const cap = T.MAX_VX * Math.min(T.SLIDE_CAP_MAX, SLIDE.CAP + T.SLIDE_CAP_STEP * r.slideStack);
     const speed = chain ? Math.abs(r.vx) * T.SLIDE_STACK_MUL + T.SLIDE_STACK_ADD : Math.abs(r.vx) + SLIDE.BOOST;
     r.vx = (Math.sign(r.vx) || r.facing) * Math.min(speed, cap);
@@ -728,6 +729,7 @@ export function triggerDash(r, dir, vec = null) {
     if (charges ? r.dashCharges <= 0 : r.dashCooldown > 0) return;
     if (charges) r.dashCharges--; else r.dashCooldown = isPlatformer() ? T.DASH_COOLDOWN_PF : T.DASH_COOLDOWN;
     if (limited) r.airDashes--; // the rope slingshot counts as a dash too
+    if (r === local) PF.race.dashed = true; // (the Anchor skin: Gold without dashing)
     if (r.grapple.active && pfOn()) { slingshot(r); return; } // Platformer: dashing on a rope snaps it and flings you
     r.climbTime = 0;
     r.grapple.active = false;
@@ -763,6 +765,7 @@ function slingshot(r) {
     if (speed < SLING.MIN_SPEED) { dx = r.facing * 0.8; dy = -0.6; speed = SLING.MIN_SPEED; }
     else { dx = r.vx / speed; dy = r.vy / speed; }
     const out = Math.min(SLING.MAX, speed * SLING.MUL + SLING.ADD + Math.min(SLING.ROPE_BONUS_MAX, g.length * SLING.ROPE_BONUS));
+    if (r === local && pfOn() && out >= COMET_SPEED) unlockSkin('comet');
     r.vx = dx * out;
     r.vy = dy * out - SLING.LIFT; // a little lift, like a jump release, so a flat fling does not just drop
     r.fastFalling = false;
@@ -2399,6 +2402,8 @@ const UNLOCKS_KEY = 'scb-unlocks';
 const STATS_KEY = 'scb-stats';
 const STAT_NAMES = ['thawed', 'infected', 'safeBest', 'overdueBest'];
 export const SAFE_SECONDS = 30;
+export const COMET_SPEED = 1000;  // Comet: a rope slingshot at least this fast
+export const PANCAKE_STACKS = 4;  // Short Stack: this many slide stacks in a row (the top slide speed)
 export const OVERDUE_SECONDS = 60;
 export const STAT_GOAL = 10;
 function loadUnlocks() {
@@ -2609,7 +2614,9 @@ export function setDevGhosts(raws) {
     bridge.mapChanged();
     checkProgressUnlocks();
 }
-export const devGhostOf = (L = LEVEL.data) => DEV_GHOSTS.get(mapKey(L)) || null;
+/** Layout keys of the maps in worlds with "devTimes": false in maps/worlds.json (see setBuiltinMaps). */
+const NO_DEV_TIMES = new Set();
+export const devGhostOf = (L = LEVEL.data) => { const k = mapKey(L); return NO_DEV_TIMES.has(k) ? null : DEV_GHOSTS.get(k) || null; };
 /** Medal times are rounded up to the tenth of a second (the dev time is not). */
 export const ceilTenth = (t) => Math.ceil(t * 10 - 1e-6) / 10;
 /** A medal's time: the dev time for Dev; a hand-set time from the ghost file if it has one; otherwise MEDALS'
@@ -2663,7 +2670,7 @@ function ghostPos(frames, t) {
 /** Developer mode with the switch on: a run faster than the dev ghost (or the first run on a map without one) becomes
  *  the new dev ghost. The file is downloaded (put it in the dev-ghosts folder, replacing the old one). */
 function maybeSaveDevGhost(time, frames) {
-    if (!DEV || !DEV_GHOST_OPTS.autoSave) return '';
+    if (!DEV || !DEV_GHOST_OPTS.autoSave || NO_DEV_TIMES.has(mapKey())) return ''; // (not in a world without dev times)
     const old = devGhostOf();
     if (old && !(time < old.time)) return '';
     const data = { format: 'super-class-bros-ghost', version: 2, map: LEVEL.data.name, key: mapKey(), time: +time.toFixed(3), ...(old?.medals || {}), start: true, frames: frames.slice(0, 3000) }; // keeps hand-set medal times
@@ -2726,7 +2733,7 @@ export function resetRecord(L = LEVEL.data) {
 // --- ghost display, and exporting / importing times -------------------------------------------------------
 const GHOST_SHOW_KEY = 'scb-ghost-show';
 /** Which race ghosts are drawn: the Dev ghost, and the ghost of your best run (this only hides them; nothing is deleted). */
-export const GHOST_SHOW = { dev: true, best: true };
+export const GHOST_SHOW = { dev: true, best: true, rivals: true };
 try { Object.assign(GHOST_SHOW, Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(GHOST_SHOW_KEY) || '{}')).filter(([k, v]) => k in GHOST_SHOW && typeof v === 'boolean'))); } catch (e) { /* default: both shown */ }
 export function setGhostShown(which, on) {
     if (!(which in GHOST_SHOW)) return;
@@ -2738,7 +2745,8 @@ export function exportTimes() {
     const names = new Map(MAPS.list.map((m) => [mapKey(m.level), m.name]));
     const records = Object.entries(RECORDS).map(([key, r]) => ({ key, map: names.get(key) || '', best: +r.best.toFixed(3), at: r.at, s: r.s, ghost: r.ghost }));
     if (!records.length) return 'No best times to export yet.';
-    bridge.saveGhost({ format: 'super-class-bros-times', version: 1, records }, 'super-class-bros-times.json');
+    const player = String(G.name || '').replace(/[^\w .\-]/g, '').trim().slice(0, 14); // whose runs these are, for whoever races them
+    bridge.saveGhost({ format: 'super-class-bros-times', version: 1, player, records }, `super-class-bros-times${player ? '-' + player.replace(/ /g, '-') : ''}.json`);
     return `Exported ${records.length} best time${records.length === 1 ? '' : 's'} with their ghosts.`;
 }
 /** Developer mode: load a times file (from Export times) or a single ghost file (a dev ghost or a run from scb.run()).
@@ -2755,6 +2763,71 @@ export function importTimes(raw) {
     let used = 0;
     for (const k of keys) if (RECORDS[k] && RECORDS[k].best !== before.get(k)) { used++; bridge.recordChanged(k, RECORDS[k]); } // an account stores it too
     return used ? `Imported ${used} time${used === 1 ? '' : 's'} (the faster time is kept when you already had one).` : 'Nothing imported: no usable time in it, or you already have faster ones.';
+}
+// --- rival ghosts ---------------------------------------------------------------------------------------------------
+// Anyone can import a times file (from Export times) or a single ghost file and race those runs as rival ghosts. They
+// never touch your own times, ghosts, medals or skins. Up to MAX_RIVALS are kept in this browser, each under a name
+// (the player in the file, or the file name).
+const RIVALS_KEY = 'scb-rivals';
+const MAX_RIVALS = 5;
+const RIVAL_COLORS = [['#0d9488', '#5eead4', '#115e59'], ['#db2777', '#f9a8d4', '#9d174d'], ['#ea580c', '#fdba74', '#9a3412'], ['#4f46e5', '#a5b4fc', '#3730a3'], ['#65a30d', '#bef264', '#3f6212']];
+const cleanName = (v) => String(v || '').replace(/[^\w .\-]/g, '').trim().slice(0, 14);
+/** A rival's runs, checked: { layout key: { time, frames, start } }. */
+function cleanRivalMaps(list) {
+    const maps = {};
+    for (const item of (Array.isArray(list) ? list : []).slice(0, 200)) {
+        const key = String(item?.key || '');
+        const r = cleanRecord(key, item);
+        if (r && r.ghost.length) maps[key] = { time: r.best, frames: r.ghost, start: r.s === 1 };
+    }
+    return maps;
+}
+export const RIVALS = (() => {
+    try { return (JSON.parse(localStorage.getItem(RIVALS_KEY) || '[]') || []).slice(0, MAX_RIVALS).map((r) => ({ name: cleanName(r?.name) || 'Rival', maps: cleanRivalMaps(Object.entries(r?.maps || {}).map(([key, m]) => ({ key, best: m?.time, ghost: m?.frames, s: m?.start ? 1 : 0 }))) })).filter((r) => Object.keys(r.maps).length); } catch (e) { return []; }
+})();
+function saveRivals() {
+    try { localStorage.setItem(RIVALS_KEY, JSON.stringify(RIVALS)); return true; } catch (e) { return false; } // too big for this browser's storage
+}
+/** Load a times file or a ghost file as a rival. name: what to call them if the file does not say. Returns a message. */
+export function importRival(raw, name = '') {
+    let list = [];
+    if (raw?.format === 'super-class-bros-times' && Array.isArray(raw.records)) list = raw.records;
+    else if (raw && typeof raw === 'object' && raw.key && Array.isArray(raw.frames)) list = [{ key: raw.key, best: raw.time, ghost: raw.frames, s: raw.start === true ? 1 : 0 }];
+    else return 'That is not a times file or a ghost file.';
+    const maps = cleanRivalMaps(list);
+    const n = Object.keys(maps).length;
+    if (!n) return 'No usable runs in it.';
+    const who = cleanName(raw.player) || cleanName(name) || 'Rival';
+    const old = RIVALS.findIndex((r) => r.name === who);
+    if (old >= 0) RIVALS.splice(old, 1); // the same rival again: their newer file replaces the old one
+    RIVALS.push({ name: who, maps });
+    while (RIVALS.length > MAX_RIVALS) RIVALS.shift();
+    const kept = saveRivals();
+    rivalRunners.length = 0;
+    bridge.mapChanged();
+    const levels = MAPS.list.filter((m) => maps[mapKey(m.level)]).length;
+    return `Racing ${who}: ${n} run${n === 1 ? '' : 's'}, on ${levels} of your levels${kept ? '' : ' (too big to keep after a reload)'}.`;
+}
+export function removeRival(i) {
+    if (!RIVALS[i]) return;
+    RIVALS.splice(i, 1);
+    saveRivals();
+    rivalRunners.length = 0;
+    bridge.mapChanged();
+}
+/** The rivals' times on a map: [{ name, time }], fastest first. */
+export const rivalTimes = (L = LEVEL.data) => { const k = mapKey(L); return RIVALS.filter((r) => r.maps[k]).map((r) => ({ name: r.name, time: r.maps[k].time })).sort((a, b) => a.time - b.time); };
+const rivalRunners = [];
+function drawRivals(t) {
+    if (!GHOST_SHOW.rivals) return;
+    const k = mapKey();
+    RIVALS.forEach((rv, i) => {
+        const m = rv.maps[k];
+        if (!m) return;
+        if (!rivalRunners[i]) { const c = RIVAL_COLORS[i % RIVAL_COLORS.length]; rivalRunners[i] = makeRunner(`rival-${i}`, { ghost: true, bodyColor: c[0], scarfColor: c[1], hatColor: c[2] }); }
+        Object.assign(rivalRunners[i], ghostPos(withStart(m.frames, m.start), t));
+        drawRunner(rivalRunners[i], `${rv.name} ${fmtTime(m.time)}`);
+    });
 }
 /** 4.32s, or 1:05.32 */
 export function fmtTime(s) {
@@ -2786,12 +2859,14 @@ export function setBuiltinMaps(input) {
             const level = list.length < 100 && sanitizeLevel(raw);
             if (level) list.push({ name: level.name, level, world: info.length });
         }
-        info.push({ name: String(w?.name || 'Maps').replace(/[^\w .\-]/g, '').trim().slice(0, 30) || 'Maps', start, count: list.length - start });
+        info.push({ name: String(w?.name || 'Maps').replace(/[^\w .\-]/g, '').trim().slice(0, 30) || 'Maps', start, count: list.length - start, devTimes: w?.devTimes !== false });
     }
     if (!list.length) return false;
     const showingBuiltin = MAPS.index >= 0;
     MAPS.list = list;
     MAPS.worlds = info;
+    NO_DEV_TIMES.clear(); // maps in a world without dev times: no Dev ghost, no medals, and no new dev ghost is saved for them
+    for (const m of list) if (!info[m.world].devTimes) NO_DEV_TIMES.add(mapKey(m.level));
     if (showingBuiltin && !EDIT.on) { // show the file's version of the map you are on
         loadMap(Math.min(MAPS.index, list.length - 1));
         if (G.active && isPlatformer()) bridge.respawn();
@@ -3660,7 +3735,7 @@ function drawCheckpoint() {
 export function labRestart() {
     PF.countdown = isPlatformer() ? COUNTDOWN : 0;
     const R = PF.race;
-    Object.assign(R, { next: 0, t: 0, done: false, doneAt: 0, rec: [], recT: 0, practiced: false });
+    Object.assign(R, { next: 0, t: 0, done: false, doneAt: 0, rec: [], recT: 0, practiced: false, dashed: false });
     CAM.snap = true; // the camera starts on you, no pan across the level
     local.dashCharges = 1;
     refillDashes(local);
@@ -3751,6 +3826,7 @@ function raceUpdate(dt) {
     if (R.rec.length < 3000) R.rec.push([+local.x.toFixed(1), +local.y.toFixed(1), local.facing]); // where it ended
     R.lastRun = { time: R.t, frames: R.rec.slice(0, 3000) }; // for scb.run('last')
     const before = medalInfo()?.medal || null;
+    const first = R.best === null; // your first finish of this level
     const isBest = R.best === null || R.t < R.best;
     if (isBest) { // keep it: the best time and the ghost of this run are saved in the browser
         R.best = R.t;
@@ -3763,6 +3839,11 @@ function raceUpdate(dt) {
         bridge.mapChanged();
     }
     const after = medalInfo();
+    const runMedal = medalInfo(LEVEL.data, R.t)?.medal; // the medal this run's own time is worth
+    if (runMedal && (runMedal.id === 'gold' || runMedal.id === 'dev')) {
+        if (first) unlockSkin('prodigy');
+        if (!R.dashed) unlockSkin('anchor');
+    }
     const gained = after?.medal && after.medal !== before ? (after.beatDev ? '   ★ You beat the dev time!' : `   ${after.medal.icon} ${after.medal.label} medal!`) : '';
     const saved = maybeSaveDevGhost(R.t, R.rec);
     const c = MAPS.index >= 0 ? campaign() : null;
@@ -3781,6 +3862,7 @@ function raceDraw() {
         Object.assign(R.devRunner, ghostPos(withStart(dg.frames, dg.start), R.t));
         drawRunner(R.devRunner, 'Dev');
     }
+    if (!R.done) drawRivals(R.t);
     if (R.ghost.length && !R.done && GHOST_SHOW.best) {
         if (!R.ghostRunner) R.ghostRunner = makeRunner('ghost', { ghost: true, bodyColor: '#94a3b8', scarfColor: '#cbd5e1', hatColor: '#64748b' });
         Object.assign(R.ghostRunner, ghostPos(withStart(R.ghost, R.ghostStart), R.t));
