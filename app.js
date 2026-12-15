@@ -627,7 +627,7 @@ function refreshHint() {
     HINT.flip = keyName(binds.flip[0]); // the in-game tip
 }
 const BLOCKED_DEFAULTS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash'];
-const UI_SELECTOR = '#game-hud, #chat-panel, #lobby-popover, #customizer-popover, #keys-popover, #levels-popover, #hud-tab, #editor-panel, #editor-layer';
+const UI_SELECTOR = '#credits-modal, #game-hud, #chat-panel, #lobby-popover, #customizer-popover, #keys-popover, #levels-popover, #hud-tab, #editor-panel, #editor-layer';
 
 /** The direction currently held, for the 8-way dash. */
 const heldDirection = () => ({
@@ -648,6 +648,7 @@ window.addEventListener('keydown', (e) => {
         return;
     }
     if (isTyping()) return;
+    if (creditsOpen()) { if (e.code === 'Escape') toggleCredits(false); return; } // the game waits while the credits are open
     const code = e.code;
     const fresh = !keys[code];
     const acts = actionsOf(code);
@@ -1312,6 +1313,15 @@ on('toggle-lobby-btn', 'click', () => {
 on('account-sign-in', 'click', () => cloud?.signIn());
 on('account-out', 'click', () => cloud?.signOut());
 on('account-delete', 'click', () => cloud?.deleteAccount());
+// Credits: in the middle of the screen; the close button, Esc or a click outside closes it
+const creditsOpen = () => !$('credits-modal').classList.contains('hidden');
+function toggleCredits(open = !creditsOpen()) {
+    if (open) { closePopovers(); togglePanel(false); }
+    $('credits-modal').classList.toggle('hidden', !open);
+}
+on('credits-btn', 'click', () => toggleCredits(true));
+on('close-credits-btn', 'click', () => toggleCredits(false));
+on('credits-modal', 'click', (e) => { if (e.target.id === 'credits-modal') toggleCredits(false); });
 on('keys-btn', 'click', () => { if (togglePopover('keys')) renderKeys(); });
 on('close-keys-btn', 'click', closePopovers);
 on('keys-reset-btn', 'click', () => {

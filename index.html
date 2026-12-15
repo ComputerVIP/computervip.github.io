@@ -91,6 +91,7 @@
                 <button id="respawn-btn" title="Restart (R)" class="px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer">Restart</button>
                 <button id="toggle-customizer-btn" title="Name, color and skins" class="relative px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer">Style<span id="style-new" class="hidden absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span></button>
                 <button id="keys-btn" title="Change the keys" class="px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer">Keys</button>
+                <button id="credits-btn" title="Credits, and questions and answers" class="px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-amber-200 transition cursor-pointer">Credits</button>
                 <!-- Chat is for Tag, its variants and Overdue, not the Platformer -->
                 <button id="chat-toggle-btn" title="Open / close chat" class="tag-only relative px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-cyan-300 transition cursor-pointer">
                     Chat
@@ -278,6 +279,62 @@
         <input id="editor-file" type="file" accept=".json,application/json" class="hidden">
     </div>
 
+    <!-- CREDITS: the Credits button in the menu opens this in the middle of the screen. Edit the text here. -->
+    <div id="credits-modal" class="hidden fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+        <div class="w-[460px] max-w-full max-h-[calc(100vh-2rem)] overflow-y-auto p-5 rounded-2xl bg-[#1f2937] text-white shadow-2xl border border-slate-600 text-xs">
+            <div class="flex items-center justify-between pb-2 mb-3 border-b border-slate-700">
+                <span class="font-black text-base text-slate-100">Credits</span>
+                <button id="close-credits-btn" title="Close (Esc)" class="text-slate-400 hover:text-white font-bold text-lg px-1 cursor-pointer">&times;</button>
+            </div>
+            <div class="mb-4">
+                <div class="font-bold text-slate-300 mb-1.5">Thank you to</div>
+                <div class="grid grid-cols-2 gap-1.5">
+                    <div class="rounded-lg bg-slate-800/80 border border-slate-700 px-3 py-2 font-bold text-slate-100">V</div>
+                    <div class="rounded-lg bg-slate-800/80 border border-slate-700 px-3 py-2 font-bold text-slate-100">Ryan</div>
+                    <div class="rounded-lg bg-slate-800/80 border border-slate-700 px-3 py-2 font-bold text-slate-100">Douglas</div>
+                    <div class="rounded-lg bg-slate-800/80 border border-slate-700 px-3 py-2 font-bold text-slate-100">Kiro</div>
+                </div>
+                <div class="mt-1.5 text-slate-400">for their help with this.</div>
+            </div>
+            <div class="mb-4 rounded-xl bg-violet-950/50 border border-violet-500/40 px-3 py-2.5">
+                <div class="font-bold text-violet-200 mb-1">A special message</div>
+                <!-- Write your message between the <p> tags below. -->
+                <p id="credits-message" class="text-violet-100/90 leading-snug">What a wonderful time to be alive. I love breaking things, and this is a piece of glass, your skill is the hammer, break every level in any way you want, all in search of one thing: that extra tenth of a second. Skill is one of the things I think makes games fun, this game is built around it. Have fun, and if you want to make something like this, <b>DO IT</b> It's fun to develop a game, even if you're a bad programmer, use AI to get your ideas out there, it's a wonderful tool. Don't claim it's work as your own, but it can help you a lot.<br> <b>Thank you for playing my little game.</b></p>
+
+            </div>
+            <div class="font-bold text-slate-300 mb-1.5">Q &amp; A</div>
+            <div class="space-y-1.5">
+                <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
+                    <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: V, this is buggy, will you fix it?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
+                    <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: Most likely that is a feature, so, no. This game is developed with concepts that you can break other platformers with as genuine concepts.</p>
+                </details>
+                <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
+                    <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: V, the dev times are incomplete, when will they be completed?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
+                    <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: They never will. The times there are <b>meant</b> to be beaten. I have made a special reward to the person who can beat my updated times, but as you can see, there is no information on how to get it. This is intentional, these times are VERY unfair, you are not supposed to beat them.</p>
+                </details>
+                <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
+                    <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: Can I make my own level?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
+                    <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: That is not in development at the current moment, only a select few people have access to making levels, as there are security issues involved with letting just everyone mess with lobbies.</p>
+                </details>
+                <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
+                    <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: What's next for the game?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
+                    <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: More levels and concepts. I want to expand this greatly to incorporate many bugs and turn them into cool puzzles that you speedrun. That is what this game is about.</p>
+                </details>
+                <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
+                    <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: Do I have to sign in with Google?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
+                    <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: No, you are not required to. Your progress is saved through your Google account, so any skins gained without an account will be saved to your computer locally, not to your account. This is the downside of deployment with pages, but it works.</p>
+                </details>
+                <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
+                    <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: What is the &quot;Export Times&quot;?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
+                    <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: This is right now a feature in development, soon you can chase your friends' ghosts and compete with them.</p>
+                </details>
+                <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
+                    <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: I finished the platformer completely, now what?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
+                    <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: Beat it faster, that's what this game is, speedrunning. I especially recommend Ryan's "Max Control" level. There is one super cool route that requires 2 frame-perfect inputs that gets around 7.5 seconds if done well (I think, I've been trying it for 3 hours total, I've gotten very close, but fumbled the bag).</p>
+                </details>
+            </div>
+        </div>
+    </div>
     <!-- LEVEL SELECT (Platformer): your best time on every level, and the campaign total -->
     <div id="levels-popover" class="hidden fixed bottom-14 left-3 z-[10000] w-[320px] max-w-[calc(100vw-1.5rem)] p-3.5 rounded-2xl bg-[#1f2937]/95 text-white shadow-2xl border border-slate-600 backdrop-blur-md text-xs">
         <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-slate-700">
