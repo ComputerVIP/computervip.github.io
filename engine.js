@@ -188,7 +188,7 @@ export function makeRunner(id, over = {}) {
         frozen: false, frozenAt: 0, out: false, ghost: false, skin: '',
         walkCycle: 0, dashTimer: 0, dashCooldown: 0, dashDir: 1, dashX: 1, dashY: null, dashCharges: 1, pauseTimer: 0,
         sliding: false, slideTime: 0, slideAge: 0, slideStack: 0, prevDown: false, speedScale: 1,
-        climbTime: 0, climbVy: 0, climbDir: 0, airDashes: 3,
+        climbTime: 0, climbVy: 0, climbDir: 0, airDashes: 3, phasing: false, phaseBuffer: 0,
         fly: false, infJumps: false,
         grapple: { active: false, ax: 0, ay: 0, length: 0, limit: 0 },
         ...over,
@@ -278,11 +278,16 @@ export function resizeView() {
     canvas.height = Math.round(H * dpr);
 }
 
-/** Screen pixels to design space. */
-export const toDesign = (clientX, clientY) => ({ x: (clientX - view.ox) / view.s, y: (clientY - view.oy) / view.s });
-
+/** Screen pixels to design space (through the follow camera, when it is zoomed in). */
+export function toDesign(clientX, clientY) {
+    const x = (clientX - view.ox) / view.s, y = (clientY - view.oy) / view.s;
+    if (!pfOn() || CAM.z === 1) return { x, y };
+    return { x: CAM.x + (x - LEVEL_W / 2) / CAM.z, y: CAM.y + (y - LEVEL_H / 2) / CAM.z };
+}
+let camSaved = false; // the follow camera's clip is still on the canvas from the last frame
 /** Clear the canvas and set the transform so drawing uses design-space units. */
 export function beginFrame() {
+    if (camSaved) { ctx.restore(); camSaved = false; }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const dpr = window.devicePixelRatio || 1;
@@ -552,8 +557,67 @@ function pushOut(r, s, side) {
     else if (side === 'left') { r.x = s.x - r.w; if (r.vx > 0) r.vx = 0; }
     else { r.x = s.x + s.w; if (r.vx < 0) r.vx = 0; }
 }
+// --- moves a map can turn on (LEVEL.data.moves) ------------------------------------------------------------------
+//   phaseDash  flip during a dash (or just before it): the rest of that dash passes through every card, ledge and spring.
+//              Where it ends, you are pushed out of whatever you are in, like phasing into a card (phase exits and
+//              blockers count).
+//   hookZip    flip while hooked: you teleport to the hook point (right next to it, on your side of the rope, never
+//              inside the card) and keep your swing speed.
+// On those maps the flip key does this as well as (phase dash) or instead of (hook zip) flipping the dimension.
+export const MOVE_IDS = ['phaseDash', 'hookZip'];
+const levelMove = (id) => pfOn() && LEVEL.data.moves.includes(id);
+const PHASE_BUFFER = 0.12; // seconds a flip waits for a dash to start (pressing both at once still works)
+function startPhase(r) {
+    if (r.phasing) return;
+    r.phasing = true;
+    spawnParticles(r.x + r.w / 2, r.y + r.h / 2, '#a855f7', 12);
+}
+/** A phase dash in progress: move without touching anything but the edges of the level. */
+function phaseStep(r, dt) {
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
+    r.grounded = false;
+    keepInBounds(r);
+    r.wallSide = 0;
+    if (Math.random() < 0.6) G.afterimages.push({ x: r.x, y: r.y, w: r.w, h: r.h, color: '#a855f7', life: 0.2, maxLife: 0.2 });
+}
+function hookZip(r) {
+    const g = r.grapple;
+    const vx = r.vx, vy = r.vy;
+    for (let i = 0; i < 3; i++) addAfterimage(r);
+    spawnParticles(r.x + r.w / 2, r.y + r.h / 2, '#a855f7', 10);
+    g.active = false;
+    // Arrive at the hook from your side of the rope: the free spot nearest the hook, back along the rope towards you
+    const tx = g.ax - r.w / 2, ty = g.ay - 5; // where the rope meets you, put at the hook
+    const steps = Math.max(1, Math.ceil(Math.hypot(r.x - tx, r.y - ty) / 2));
+    let px = r.x, py = r.y;
+    for (let i = 0; i <= steps; i++) {
+        const f = i / steps;
+        const bx = clamp(tx + (r.x - tx) * f, 0, view.w - r.w), by = clamp(ty + (r.y - ty) * f, 0, view.h - r.h);
+        if (!G.solids.some((s) => overlaps({ x: bx, y: by, w: r.w, h: r.h }, s))) { px = bx; py = by; break; }
+    }
+    r.x = px;
+    r.y = py;
+    r.vx = vx;
+    r.vy = vy;
+    r.grounded = false;
+    r.fastFalling = false;
+    r.jumpsLeft = Math.max(r.jumpsLeft, 1);
+    spawnParticles(r.x + r.w / 2, r.y + r.h / 2, '#a855f7', 14);
+}
+/** The flip key: hook zip, phase dash and the dimension flip, as the map allows. */
+export function flipAction() {
+    if (!pfOn() || inCountdown()) return;
+    const r = local;
+    if (r.frozen) return;
+    if (levelMove('hookZip') && r.grapple.active) { hookZip(r); return; }
+    if (levelMove('phaseDash')) { if (r.dashTimer > 0) startPhase(r); else r.phaseBuffer = PHASE_BUFFER; }
+    flipDimension();
+}
 /** Move in small sub-steps so fast dashes/falls cannot tunnel through thin ledges. */
 function moveAndCollide(r, dt) {
+    if (r.phasing && (r.dashTimer <= 0 || r.grapple.active || !pfOn())) r.phasing = false; // the dash is over: back in the world, pushed out below
+    if (r.phasing) { phaseStep(r, dt); return; }
     if (pfOn() && (PF.blockers.length || PF.phaseExits)) phaseOut(r);
     const steps = Math.min(8, Math.max(1, Math.ceil((Math.max(Math.abs(r.vx), Math.abs(r.vy)) * dt) / 6)));
     const h = dt / steps;
@@ -681,6 +745,7 @@ export function triggerDash(r, dir, vec = null) {
     r.dashX = dx;
     r.dashY = dy;
     r.dashTimer = DASH_DURATION;
+    if (r.phaseBuffer > 0) { r.phaseBuffer = 0; startPhase(r); } // flipped just before dashing: a phase dash
     r.vx = dx * T.DASH_SPEED;
     r.vy = dy === null ? -40 : dy * T.DASH_SPEED;
     spawnParticles(r.x + r.w / 2, r.y + r.h / 2, r.scarfColor, 10);
@@ -794,7 +859,7 @@ export function stepRunner(r, dt, rawInput) {
     const pressed = down && !r.prevDown; // a fresh press of S, not a held key
     r.prevDown = down;
 
-    for (const k of ['dropThroughTimer', 'dashCooldown', 'coyoteTimer', 'jumpBufferTimer']) {
+    for (const k of ['dropThroughTimer', 'dashCooldown', 'coyoteTimer', 'jumpBufferTimer', 'phaseBuffer']) {
         if (r[k] > 0) r[k] -= dt;
     }
     if (r.fly) { flyStep(r, dt, input); return; }
@@ -1757,7 +1822,8 @@ export function drawRunner(r, label = null) {
         ctx.restore();
     }
     ctx.save();
-    if (r.pauseTimer > 0 || r.ghost) ctx.globalAlpha = 0.55; // bot frozen after a tag, or a race ghost
+    if (r.pauseTimer > 0 || r.ghost) ctx.globalAlpha = 0.55;
+    if (r.phasing) ctx.globalAlpha *= 0.45;                   // phase dashing through cards // bot frozen after a tag, or a race ghost
     if (r.out) ctx.globalAlpha = 0.28;                        // out of the round (Hot Potato, caught in Overdue)
     const sk = SKIN_BY_ID[r.skin] || null;                   // a worn skin: its own colors, and extras drawn on top
     const body = sk?.colors.body || r.bodyColor, hat = sk?.colors.hat || r.hatColor, scarfC = sk?.colors.scarf || r.scarfColor;
@@ -1917,6 +1983,7 @@ export function drawGrapple(r) {
 /** Small readout pill at the top of the screen. */
 function hudPill(text, row = 0, color = '#e2e8f0') {
     ctx.save();
+    baseTransform(); // on the screen, not in the level (the camera does not move it)
     ctx.font = '700 12px Lato, sans-serif';
     ctx.textAlign = 'center';
     const wd = ctx.measureText(text).width + 22;
@@ -2042,6 +2109,7 @@ export function defaultLevel() {
         flags: [{ x: 960, y: 500 }],
         pickups: [],
         texts: [],
+        moves: [],
     };
 }
 
@@ -2129,6 +2197,7 @@ export function sanitizeLevel(raw) {
         flags: cleanList(raw.flags, cleanFlag),
         pickups: cleanList(raw.pickups, cleanPoint),
         texts: cleanList(raw.texts, cleanText),
+        moves: Array.isArray(raw.moves) ? MOVE_IDS.filter((m) => raw.moves.includes(m)) : [], // moves only this map has
     };
 }
 
@@ -2168,7 +2237,7 @@ export function levelToJson(L = LEVEL.data) {
   "name": ${JSON.stringify(L.name)},
   "size": [${LEVEL_W}, ${LEVEL_H}],
   "spawn": ${JSON.stringify(L.spawn)},
-  "cards": ${rows(L.cards)},
+${L.moves.length ? `  "moves": ${JSON.stringify(L.moves)},\n` : ''}  "cards": ${rows(L.cards)},
   "ledges": ${rows(L.ledges)},
   "springs": ${rows(L.springs)},
   "boosts": ${rows(L.boosts)},
@@ -2204,10 +2273,15 @@ export function applyLevel(raw) {
 }
 
 export function clearLevel() {
-    setLevel({ name: 'Untitled', spawn: { x: 100, y: LEVEL_H }, cards: [], ledges: [], springs: [], boosts: [], blockers: [], drains: [], flags: [], pickups: [], texts: [] });
+    setLevel({ name: 'Untitled', spawn: { x: 100, y: LEVEL_H }, cards: [], ledges: [], springs: [], boosts: [], blockers: [], drains: [], flags: [], pickups: [], texts: [], moves: [] });
     saveLevelLocal();
 }
 
+/** The editor's Moves boxes: which of MOVE_IDS this map turns on. It becomes your own map, like any other change. */
+export function setLevelMoves(list) {
+    LEVEL.data.moves = MOVE_IDS.filter((m) => list.includes(m));
+    levelChanged();
+}
 export function setLevelName(name) {
     LEVEL.data.name = String(name).replace(/[^\w .\-]/g, '').trim().slice(0, 40) || 'Untitled';
     MAPS.index = -1;
@@ -2220,7 +2294,8 @@ function levelSignature(L = LEVEL.data) {
     const parts = [L.spawn, L.cards, L.ledges, L.springs, L.flags, L.pickups]; // not the name or the texts
     if (L.boosts.length) parts.push(L.boosts); // only when there are any, so maps without boosts keep their best times
     if (L.blockers.length) parts.push({ blockers: L.blockers });
-    if (L.drains.length) parts.push({ drains: L.drains }); // only when there are any, so older maps keep their best times
+    if (L.drains.length) parts.push({ drains: L.drains });
+    if (L.moves.length) parts.push({ moves: L.moves }); // a map with extra moves is raced separately // only when there are any, so older maps keep their best times
     return JSON.stringify(parts);
 }
 
@@ -3305,7 +3380,7 @@ export function drawLevel() {
         ctx.font = '700 12px Lato, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText(mapLabel(), 14, 24);
+        onScreen(() => ctx.fillText(mapLabel(), 14, 24));
     }
     if (EDIT.on) { // grid
         ctx.strokeStyle = 'rgba(100, 116, 139, 0.16)';
@@ -3520,13 +3595,73 @@ export const levelHasDims = (L = LEVEL.data) => [...L.cards, ...L.ledges, ...L.s
 /** Grind switch: loop the level you are on instead of moving on after finishing it (remembered by the browser). */
 export function setGrind(on) {
     PF.grind = !!on;
+    if (!on) setPractice(false); // practice is part of Grind
     try { localStorage.setItem('scb-grind', on ? '1' : ''); } catch (e) { /* storage blocked */ }
+}
+// --- practice checkpoint (with Grind on) ---------------------------------------------------------------------------
+// Click to save a checkpoint: everything about your runner (place, speed, facing, dashes, hook, slide...), the clock, the
+// flags done, the dimension, the trigger flags hit and the coins taken. Restarting (or finishing, with Grind) puts you
+// back there with the clock where it was. One checkpoint at a time; right-click clears it. While practice is on, and for
+// the rest of a run it was on in, finishing saves nothing: no best time, ghost, medal or dev ghost.
+export const PRACTICE = { on: false, cp: null };
+const NOT_SAVED = new Set(['id', 'label', 'bodyColor', 'scarfColor', 'hatColor', 'skin', 'isIt', 'itChangedAt', 'itSince', 'tagsScored', 'ghost', 'devGlow', 'fly', 'infJumps', 'frozen', 'out']); // who you are, not where
+export function setPractice(on) {
+    PRACTICE.on = !!on && PF.grind;
+    PRACTICE.cp = null;
+    if (PRACTICE.on) PF.race.practiced = true; // the run you are on no longer counts
+    bridge.mapChanged();
+}
+/** Save the checkpoint here (replacing the old one). False when it cannot be set right now. */
+export function setCheckpoint() {
+    const R = PF.race;
+    if (!PRACTICE.on || !pfOn() || EDIT.on || inCountdown() || R.done || PF.game !== 'race') return false;
+    const runner = {};
+    for (const [k, v] of Object.entries(local)) if (!NOT_SAVED.has(k)) runner[k] = v;
+    PRACTICE.cp = structuredClone({ key: mapKey(), runner, dim: PF.dim, triggered: [...PF.triggered], coins: [...PF.coinsTaken], race: { t: R.t, next: R.next, recT: R.recT, rec: R.rec } });
+    popText(local.x + local.w / 2, local.y - 14, 'Checkpoint', '#c4b5fd', 0.8);
+    spawnParticles(local.x + local.w / 2, local.y + local.h / 2, '#a78bfa', 12);
+    return true;
+}
+export function clearCheckpoint() {
+    const had = !!PRACTICE.cp;
+    PRACTICE.cp = null;
+    return had;
+}
+/** After a restart: put everything back as it was at the checkpoint (only on the map it was set on). */
+export function restoreCheckpoint() {
+    const cp = PRACTICE.cp;
+    if (!PRACTICE.on || !cp || !pfOn() || cp.key !== mapKey()) return false;
+    const c = structuredClone(cp);
+    Object.assign(local, c.runner);
+    PF.dim = c.dim;
+    PF.triggered = new Set(c.triggered);
+    PF.coinsTaken = new Map(c.coins);
+    Object.assign(PF.race, c.race, { done: false, doneAt: 0, practiced: true });
+    PF.countdown = 0; // straight back in, no 2, 1, GO
+    scanWorld();
+    return true;
+}
+function drawCheckpoint() {
+    const cp = PRACTICE.cp;
+    if (!PRACTICE.on || !cp || cp.key !== mapKey()) return;
+    const x = cp.runner.x + cp.runner.w / 2, y = cp.runner.y + cp.runner.h / 2;
+    ctx.save();
+    ctx.globalAlpha = 0.5 + 0.2 * Math.sin(performance.now() * 0.005);
+    ctx.strokeStyle = '#8b5cf6';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([3, 3]);
+    ctx.strokeRect(cp.runner.x - 2, cp.runner.y - 2, cp.runner.w + 4, cp.runner.h + 4);
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#8b5cf6';
+    ctx.beginPath(); ctx.moveTo(x, y - 18); ctx.lineTo(x + 5, y - 13); ctx.lineTo(x, y - 8); ctx.lineTo(x - 5, y - 13); ctx.closePath(); ctx.fill();
+    ctx.restore();
 }
 /** Start the level over. The app calls this on respawn and whenever a map starts. */
 export function labRestart() {
     PF.countdown = isPlatformer() ? COUNTDOWN : 0;
     const R = PF.race;
-    Object.assign(R, { next: 0, t: 0, done: false, doneAt: 0, rec: [], recT: 0 });
+    Object.assign(R, { next: 0, t: 0, done: false, doneAt: 0, rec: [], recT: 0, practiced: false });
+    CAM.snap = true; // the camera starts on you, no pan across the level
     local.dashCharges = 1;
     refillDashes(local);
     PF.dim = 0; // every attempt starts in dimension A, with no trigger flags hit and every coin back
@@ -3608,6 +3743,11 @@ function raceUpdate(dt) {
     }
     R.done = true;
     R.doneAt = 3;
+    if (PRACTICE.on || R.practiced) { // a practice run: nothing is saved
+        R.doneAt = 1;
+        bridge.toast(`Practice run: ${fmtTime(R.t)} (not saved)`);
+        return;
+    }
     if (R.rec.length < 3000) R.rec.push([+local.x.toFixed(1), +local.y.toFixed(1), local.facing]); // where it ended
     R.lastRun = { time: R.t, frames: R.rec.slice(0, 3000) }; // for scb.run('last')
     const before = medalInfo()?.medal || null;
@@ -3634,6 +3774,8 @@ function raceDraw() {
     // Ghosts: the Dev ghost (gold, once you have Gold) and your best run. Both stand at the start during the countdown.
     const mi = medalInfo();
     const dg = devGhostOf();
+    drawCheckpoint();
+    if (PRACTICE.on) hudPill(PRACTICE.cp ? 'PRACTICE: restarts go to the checkpoint · click to move it · right-click clears · nothing is saved' : 'PRACTICE: click to set a checkpoint here · nothing is saved', 2, '#c4b5fd');
     if (dg && mi?.seeDev && !R.done && GHOST_SHOW.dev) {
         if (!R.devRunner) R.devRunner = makeRunner('dev-ghost', { ghost: true, skin: 'devil', bodyColor: '#eab308', scarfColor: '#fde047', hatColor: '#a16207' });
         Object.assign(R.devRunner, ghostPos(withStart(dg.frames, dg.start), R.t));
@@ -3659,8 +3801,51 @@ function raceDraw() {
     hudPill(R.done ? `Finished in ${fmtTime(R.t)}${R.best !== null ? `   best ${fmtTime(R.best)}` : ''}${medals}` : `${fmtTime(R.t)}${flags}${R.best !== null ? `   best ${fmtTime(R.best)}` : ''}${medals}`, 0, '#bbf7d0');
 }
 
+// --- follow camera (Platformer) ----------------------------------------------------------------------------------
+// An option: zoom in (CAMERA_ZOOMS) and follow your runner, looking a little ahead the way you are moving. It never
+// shows past the edges of the level. Off in the level editor. The messages at the top and the countdown stay put.
+export const CAMERA_ZOOMS = [1, 1.5, 2];
+const CAM_KEY = 'scb-camera';
+export const CAM = { zoom: (() => { try { const z = Number(localStorage.getItem(CAM_KEY)); return CAMERA_ZOOMS.includes(z) ? z : 1; } catch (e) { return 1; } })(), z: 1, x: LEVEL_W / 2, y: LEVEL_H / 2, snap: true };
+export function setCameraZoom(z) {
+    CAM.zoom = CAMERA_ZOOMS.includes(Number(z)) ? Number(z) : 1;
+    try { localStorage.setItem(CAM_KEY, String(CAM.zoom)); } catch (e) { /* storage blocked */ }
+}
+const CAM_FOLLOW = 7;     // how quickly it catches up (higher = tighter)
+const CAM_LOOK = 0.18;    // seconds of your speed it looks ahead
+function updateCamera(dt) {
+    const want = pfOn() && !EDIT.on ? CAM.zoom : 1;
+    CAM.z = CAM.snap ? want : CAM.z + (want - CAM.z) * Math.min(1, dt * 5);
+    if (Math.abs(CAM.z - want) < 0.003) CAM.z = want;
+    const hw = LEVEL_W / (2 * CAM.z), hh = LEVEL_H / (2 * CAM.z);
+    const tx = local.x + local.w / 2 + clamp(local.vx * CAM_LOOK, -hw * 0.45, hw * 0.45);
+    const ty = local.y + local.h / 2 + clamp(local.vy * CAM_LOOK * 0.5, -hh * 0.35, hh * 0.35);
+    const k = CAM.snap ? 1 : Math.min(1, dt * CAM_FOLLOW);
+    CAM.x = clamp(CAM.x + (tx - CAM.x) * k, hw, LEVEL_W - hw);
+    CAM.y = clamp(CAM.y + (ty - CAM.y) * k, hh, LEVEL_H - hh);
+    CAM.snap = false;
+}
+const baseTransform = () => { const dpr = window.devicePixelRatio || 1, k = dpr * view.s; ctx.setTransform(k, 0, 0, k, view.ox * dpr, view.oy * dpr); };
+/** Point the canvas through the camera, clipped to the level (so nothing spills into the bars around it). */
+function applyCamera() {
+    const dpr = window.devicePixelRatio || 1, k = dpr * view.s, z = CAM.z;
+    ctx.save();
+    camSaved = true;
+    baseTransform();
+    ctx.beginPath();
+    ctx.rect(0, 0, LEVEL_W, LEVEL_H);
+    ctx.clip();
+    ctx.setTransform(k * z, 0, 0, k * z, view.ox * dpr + k * (LEVEL_W / 2 - z * CAM.x), view.oy * dpr + k * (LEVEL_H / 2 - z * CAM.y));
+}
+/** Draw something that stays on the screen (a message, the countdown) whatever the camera does. */
+function onScreen(draw) {
+    ctx.save();
+    baseTransform();
+    try { draw(); } finally { ctx.restore(); }
+}
 /** Runs every frame in Platformer mode, before drawing. */
 export function platformerUpdate(dt) {
+    if (pfOn()) { updateCamera(dt); applyCamera(); }
     local.devGlow = pfOn() && !!medalInfo()?.beatDev; // beat the dev time on this map: a faint yellow glow
     if (!pfOn() || EDIT.on) return;
     if (PF.countdown > 0) { // 2, 1, GO: no clock and no moving until it ends
@@ -3683,6 +3868,7 @@ function drawCountdown() {
     const n = Math.ceil(PF.countdown);
     const into = 1 - (PF.countdown - (n - 1)); // 0 at the start of each number, 1 at the end (it grows and fades)
     ctx.save();
+    baseTransform(); // in the middle of the screen, whatever the camera does
     ctx.textAlign = 'center';
     ctx.font = `900 ${150 + into * 24}px Lato, sans-serif`;
     ctx.fillStyle = `rgba(15, 23, 42, ${0.62 - into * 0.32})`;

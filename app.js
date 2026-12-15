@@ -11,10 +11,10 @@ import {
     LEVEL, EDIT, toDesign, drawLevel, levelSpawn, levelToJson, applyLevel, resetLevel, clearLevel, setLevelName,
     setEditing, setEditorTool, editorPointer, editorDelete, updateSelected, selectedItem,
     MAPS, setBuiltinMaps, selectMap, nextMap, useSavedMap, hasSavedMap, resetRecord, campaign, fmtTime, bestTimeOf,
-    setDevGhosts, setTargetTimes, medalInfo, DEV_GHOST_OPTS, setDevGhostAutoSave, PF, setGrind, exportRun, medalTimes, setMedal,
+    setDevGhosts, setTargetTimes, medalInfo, DEV_GHOST_OPTS, setDevGhostAutoSave, PF, setGrind, PRACTICE, setPractice, setCheckpoint, clearCheckpoint, restoreCheckpoint, CAM, setCameraZoom, exportRun, medalTimes, setMedal,
     GHOST_SHOW, setGhostShown, exportTimes, importTimes,
     getRecords, hasRecords, mergeRecords, getProgress, mergeProgress, hasLocalData, clearLocalData,
-    setSkin, canWearSkin, ownsSkin, skinProgress, drawSkinPreview, mapMade, setGrants, setDevAccount,
+    setSkin, canWearSkin, ownsSkin, skinProgress, drawSkinPreview, mapMade, setGrants, setDevAccount, flipAction, MOVE_IDS, setLevelMoves,
     selectedItems, editorCopy, editorCut, editorPaste, editorDuplicate, editorSelectAll, editorSelectNone, editorNudge,
 } from './engine.js';
 import { SKINS, SKIN_BY_ID } from './skins.js';
@@ -677,7 +677,7 @@ window.addEventListener('keydown', (e) => {
         if (acts.includes('grapple')) grappleAction(local);
         if (acts.includes('grappleUp')) toggleGrapple(local, true);
         if (acts.includes('dash')) triggerDash(local, local.facing, heldDirection());
-        if (acts.includes('flip')) flipDimension(); // swap dimensions (only does something on maps that have them)
+        if (acts.includes('flip')) flipAction(); // swap dimensions (only does something on maps that have them)
     }
     keys[code] = true;
 });
@@ -842,6 +842,7 @@ function respawn() {
     placeBots();
     if (local.sliding) { local.sliding = false; local.h = 18; }
     labRestart(); // lab games start over
+    if (isPlatformer()) restoreCheckpoint(); // practice: back to the checkpoint instead of the start
     spawnParticles(local.x + 7, local.y + 9, local.bodyColor, 14);
     pushState();
 }
@@ -1048,6 +1049,7 @@ function refreshEditorUi() {
     });
     ED.snap.value = String(EDIT.snap);
     ED.name.value = LEVEL.data.name;
+    for (const m of MOVE_IDS) $(`ed-move-${m}`).checked = LEVEL.data.moves.includes(m);
     const sel = selectedItem(); // one selected thing (the number boxes work on it)
     const items = selectedItems();
     ED.selLabel.textContent = items.length > 1 ? `${items.length} things selected` : sel ? (sel.kind === 'spawn' ? 'Start point' : `${sel.kind.replace(/s$/, '')} #${sel.index + 1}`) : 'Nothing selected (pick a tool, then click or drag)';
@@ -1323,7 +1325,28 @@ on('keys-reset-btn', 'click', () => {
 on('close-lobby-btn', 'click', closePopovers);
 on('editor-btn', 'click', openEditor);
 $('grind-check').checked = PF.grind;
-on('grind-check', 'change', (e) => { setGrind(e.target.checked); e.target.blur(); showToast(e.target.checked ? 'Grind on: finishing restarts this level' : 'Grind off: finishing moves on to the next level'); });
+on('grind-check', 'change', (e) => { setGrind(e.target.checked); e.target.blur(); showPractice(); showToast(e.target.checked ? 'Grind on: finishing restarts this level' : 'Grind off: finishing moves on to the next level'); });
+// Practice (only with Grind on): click the level to set a checkpoint, right-click to clear it; restarts go there
+// Follow camera: Off, 1.5x or 2x (remembered by the browser)
+$('camera-select').value = String(CAM.zoom);
+on('camera-select', 'change', (e) => { setCameraZoom(e.target.value); e.target.blur(); showToast(CAM.zoom > 1 ? `Camera follows you (${CAM.zoom}x)` : 'Camera off: the whole level is shown'); });
+const showPractice = () => { $('practice-label').classList.toggle('hidden', !PF.grind); $('practice-check').checked = PRACTICE.on; };
+showPractice();
+on('practice-check', 'change', (e) => {
+    setPractice(e.target.checked);
+    e.target.blur();
+    showToast(PRACTICE.on ? 'Practice on: click the level to set a checkpoint. Runs are not saved.' : 'Practice off: runs count again from your next restart');
+});
+const onLevel = (e) => G.active && isPlatformer() && PRACTICE.on && !EDIT.on && !e.target.closest(UI_SELECTOR);
+window.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !onLevel(e)) return;
+    if (!setCheckpoint()) showToast(PF.race.done ? 'Wait for the restart to set a checkpoint' : 'A checkpoint can be set once the level has started');
+});
+window.addEventListener('contextmenu', (e) => {
+    if (!onLevel(e)) return;
+    e.preventDefault();
+    if (clearCheckpoint()) showToast('Checkpoint cleared: restarts go to the start again');
+});
 on('levels-btn', 'click', () => { if (togglePopover('levels')) renderLevels(); });
 // Ghosts: show or hide each one, export every time, (developer mode) import a times file or ghost file
 const ghostButtons = { dev: ['ghost-dev-btn', 'Dev'], best: ['ghost-best-btn', 'Mine'] };
@@ -1402,6 +1425,7 @@ on('ed-nogr', 'change', () => { updateSelected({ noGrapple: ED.nogr.checked }); 
 on('editor-dim', 'change', () => { EDIT.dim = ED.dim.value; updateSelected({ dim: ED.dim.value }); refreshEditorUi(); });
 for (const k of ['x', 'y', 'w', 'h']) on(`ed-${k}`, 'change', () => { updateSelected({ [k]: ED[k].value }); refreshEditorUi(); });
 on('editor-name', 'change', () => { setLevelName(ED.name.value); refreshEditorUi(); });
+for (const m of MOVE_IDS) on(`ed-move-${m}`, 'change', () => { setLevelMoves(MOVE_IDS.filter((id) => $(`ed-move-${id}`).checked)); refreshEditorUi(); });
 on('editor-save-btn', 'click', downloadLevel);
 on('editor-load-btn', 'click', () => ED.file.click());
 on('editor-file', 'change', async () => {

@@ -61,6 +61,14 @@
             <div class="flex flex-wrap items-center gap-1.5">
                 <button id="levels-btn" title="Pick a level and see your best times" class="pf-only px-2.5 py-1 rounded-full bg-emerald-700/70 hover:bg-emerald-600 border border-emerald-500 text-[11px] font-semibold text-emerald-100 transition cursor-pointer">Levels</button>
                 <label id="grind-label" title="Grind: finishing a level starts the same level again, so you can keep going for a faster time" class="pf-only px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-slate-200 transition cursor-pointer flex items-center gap-1.5"><input id="grind-check" type="checkbox" class="accent-emerald-400 cursor-pointer"> Grind</label>
+                <label id="practice-label" title="Practice: click the level to save a checkpoint (where you are, your speed, the clock, everything). Restarting goes back there. Right-click clears it. Runs are not saved while this is on." class="hidden pf-only px-2.5 py-1 rounded-full bg-violet-800/60 hover:bg-violet-700 border border-violet-500 text-[11px] font-semibold text-violet-100 transition cursor-pointer flex items-center gap-1.5"><input id="practice-check" type="checkbox" class="accent-violet-400 cursor-pointer"> Practice</label>
+                <label title="Follow camera: zooms in on your runner and follows you. Off shows the whole level." class="pf-only flex items-center gap-1 text-[10px] text-slate-300">Camera
+                    <select id="camera-select" class="bg-slate-900 text-sky-200 font-bold text-[11px] px-1 py-0.5 rounded-full border border-slate-600 focus:outline-none cursor-pointer">
+                        <option value="1">Off</option>
+                        <option value="1.5">1.5x</option>
+                        <option value="2">2x</option>
+                    </select>
+                </label>
                 <button id="editor-btn" title="Build your own level (Platformer, developer mode)" class="hidden pf-only px-2.5 py-1 rounded-full bg-blue-700/70 hover:bg-blue-600 border border-blue-500 text-[11px] font-semibold text-blue-100 transition cursor-pointer">Editor</button>
                 <button id="toggle-bot-btn" class="tag-only px-2.5 py-1 rounded-full bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-semibold text-emerald-300 transition cursor-pointer flex items-center gap-1.5">
                     <span id="bot-indicator" class="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -253,6 +261,11 @@
         <label class="block text-[10px] text-slate-300">Map name
             <input id="editor-name" maxlength="40" class="mt-0.5 w-full bg-slate-900 text-white rounded border border-slate-600 px-2 py-1 text-[11px]">
         </label>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-200">
+            <span class="text-slate-400">Moves on this map</span>
+            <label class="flex items-center gap-1 cursor-pointer" title="Flip during a dash (or just before it): the rest of the dash goes through every card, then you are pushed out like a phase"><input id="ed-move-phaseDash" type="checkbox" class="accent-purple-500"> Phase dash</label>
+            <label class="flex items-center gap-1 cursor-pointer" title="Flip while hooked: teleport to the hook point and keep your swing speed"><input id="ed-move-hookZip" type="checkbox" class="accent-purple-500"> Hook zip</label>
+        </div>
         <div class="grid grid-cols-2 gap-1.5">
             <button id="editor-save-btn" title="Download the map as a .json file" class="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 font-bold cursor-pointer">Save file</button>
             <button id="editor-load-btn" title="Open a .json map file" class="px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 font-bold cursor-pointer">Load file</button>
