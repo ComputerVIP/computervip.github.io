@@ -1,0 +1,24 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Zipwarp",
+  "size": [1440, 810],
+  "spawn": {"x":1130,"y":560},
+  "moves": ["hookZip"],
+  "cards": [
+    {"x":580,"y":190,"w":280,"h":50,"dim":"both","grav":true},
+    {"x":1070,"y":560,"w":120,"h":60,"dim":"both","noGrapple":true}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "drains": [],
+  "portals": [],
+  "flags": [
+    {"x":840,"y":270}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":560,"y":480,"text":"Hookzip enabled, good luck.","size":20}
+  ]
+}

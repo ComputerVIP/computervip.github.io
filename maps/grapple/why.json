@@ -1,0 +1,21 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Why",
+  "size": [1440, 810],
+  "spawn": {"x":700,"y":510},
+  "moves": ["hookZip"],
+  "cards": [
+    {"x":640,"y":510,"w":120,"h":60,"dim":"both","noGrapple":true}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "drains": [],
+  "portals": [],
+  "flags": [
+    {"x":700,"y":40}
+  ],
+  "pickups": [],
+  "texts": []
+}

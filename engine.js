@@ -4,7 +4,7 @@
 
 /** Filled in by app.js so the engine can reach the menus and the network without importing them. */
 import { SKIN_BY_ID, skinGeometry } from './skins.js';
-export const bridge = { send() {}, pushState() {}, toast() {}, updateHud() {}, respawn() {}, mapChanged() {}, saveGhost() {}, recordChanged() {}, unlocked() {}, progressChanged() {}, grantsChanged() {}, devChanged() {} };
+export const bridge = { send() {}, pushState() {}, toast() {}, updateHud() {}, respawn() {}, mapChanged() {}, saveGhost() {}, recordChanged() {}, unlocked() {}, progressChanged() {}, grantsChanged() {}, devChanged() {}, levelFinished() {} };
 
 // ===========================================================================
 // CONFIG
@@ -55,12 +55,12 @@ const SLIDE_H = 7; // a sliding runner is this tall (standing: 18)
 /** Server types. Tag, Infection, Freeze Tag and Hot Potato share the IT rules below. Overdue plays on the same page
  *  with the same bots but has no IT (see OVERDUE). The Platformer has its own levels. */
 export const MODES = {
-    tag:        { label: 'Tag' },
-    infection:  { label: 'Infection' },
-    freeze:     { label: 'Freeze Tag' },
-    potato:     { label: 'Hot Potato' },
-    overdue:    { label: 'Overdue' },
-    platformer: { label: 'Platformer' },
+    tag:        { label: 'Tag', color: '#facc15' },        // color: the game type's tag in the Lobby and the menu
+    infection:  { label: 'Infection', color: '#22c55e' },
+    freeze:     { label: 'Freeze Tag', color: '#38bdf8' },
+    potato:     { label: 'Hot Potato', color: '#f97316' },
+    overdue:    { label: 'Overdue', color: '#f43f5e' },
+    platformer: { label: 'Platformer', color: '#a78bfa' },
 };
 export const TAG_MODES = ['tag', 'infection', 'freeze', 'potato'];
 
@@ -188,7 +188,7 @@ export function makeRunner(id, over = {}) {
         frozen: false, frozenAt: 0, out: false, ghost: false, skin: '',
         walkCycle: 0, dashTimer: 0, dashCooldown: 0, dashDir: 1, dashX: 1, dashY: null, dashCharges: 1, pauseTimer: 0,
         sliding: false, slideTime: 0, slideAge: 0, slideStack: 0, prevDown: false, speedScale: 1,
-        climbTime: 0, climbVy: 0, climbDir: 0, airDashes: 3, phasing: false, phaseBuffer: 0,
+        climbTime: 0, climbVy: 0, climbDir: 0, airDashes: 3, phasing: false, phaseBuffer: 0, gravFlip: false, portalLock: 0,
         fly: false, infJumps: false,
         grapple: { active: false, ax: 0, ay: 0, length: 0, limit: 0 },
         ...over,
@@ -246,12 +246,16 @@ export const PF = {
     aim: { cands: [], target: null, index: 0, manualUntil: 0, mx: 0, my: 0, mouseAt: 0 },
     pickups: [],
     boosts: [],            // the speed boosts in play (this dimension)
-    blockers: [],          // phase blockers in play (this dimension)
     drains: [],            // dash drains in play (this dimension)
+    portals: [],           // portals in play (this dimension)
+    hasGrav: false,        // is a gravity block in play?
+    mirror: null,          // the world flipped top to bottom, built when gravity is flipped (see withMirror)
+    advanceHold: '',       // Party: '' | 'follow' (you stay with another player: no moving on by yourself) | 'wait' (finished, waiting for them)
+    partyNote: '',         // the line shown when you are done and waiting
     phaseExits: false,     // does any card in play have a phase exit?
     triggered: new Set(),  // trigger flag keys hit this attempt: objects with that key have appeared
     coinsTaken: new Map(), // coin id -> seconds until it comes back
-    race: { flags: [], next: 0, t: 0, done: false, doneAt: 0, best: null, ghost: [], rec: [], recT: 0, ghostRunner: null, sig: '' },
+    race: { flags: [], next: 0, t: 0, done: false, doneAt: 0, best: null, ghost: [], rec: [], recT: 0, ghostRunner: null, sig: '', doneKey: '' },
 };
 const pfOn = () => isPlatformer();
 
@@ -395,8 +399,10 @@ export function scanWorld() {
     }
     PF.pickups = [];
     PF.boosts = [];
-    PF.blockers = [];
     PF.drains = [];
+    PF.portals = [];
+    PF.hasGrav = false;
+    PF.mirror = null;
     G.platforms = platforms;
     G.solids = solids;
 }
@@ -461,27 +467,18 @@ const exitBox = (r, s, side) => (side === 'up' ? { x: r.x, y: s.y - r.h, w: r.w,
     : side === 'down' ? { x: r.x, y: s.y + s.h, w: r.w, h: r.h }
     : side === 'left' ? { x: s.x - r.w, y: r.y, w: r.w, h: r.h } : { x: s.x + s.w, y: r.y, w: r.w, h: r.h });
 /** Safety net: if a runner ends up inside a solid (phasing in by flipping dimension, a card appearing, a rope snap), push out the
- *  shortest way. Platformer phase blockers: you are never pushed out into one, so the push goes out another side
- *  (the next shortest that is free). If every side is blocked, the shortest one is used anyway. */
+ *  shortest way. */
 function depenetrate(r) {
     for (const s of G.solids) {
         if (!overlaps(r, s)) continue;
         const sides = [['up', r.y + r.h - s.y], ['down', s.y + s.h - r.y], ['left', r.x + r.w - s.x], ['right', s.x + s.w - r.x]].sort((a, b) => a[1] - b[1]);
-        let side = sides[0][0];
-        if (pfOn() && PF.blockers.length) {
-            const free = sides.find(([sd]) => {
-                const p = exitBox(r, s, sd);
-                return p.x >= 0 && p.x + p.w <= view.w && p.y >= 0 && p.y + p.h <= view.h && !PF.blockers.some((b) => overlaps(p, b));
-            });
-            if (free) side = free[0];
-        }
+        const side = sides[0][0];
         if (side === 'up') land(r, s.y);
         else if (side === 'down') { r.y = s.y + s.h; if (r.vy < 0) r.vy = 0; }
         else if (side === 'left') { r.x = s.x - r.w; if (r.vx > 0) r.vx = 0; }
         else { r.x = s.x + s.w; if (r.vx < 0) r.vx = 0; }
     }
 }
-
 /** What is directly under the runner's feet: 'floor' | 'solid' | 'ledge' | null. */
 export function supportOf(r) {
     const feet = r.y + r.h;
@@ -510,6 +507,11 @@ function applyRope(r) {
     const dy = r.y + 5 - g.ay;
     const dist = Math.hypot(dx, dy);
     if (dist <= g.length || dist < 0.001) return;
+    if (boostAgainstRope(r, g.ax, g.ay)) { // the boost wins: the rope snaps instead of holding you against it
+        g.active = false;
+        spawnParticles(r.x + r.w / 2, r.y + 5, '#fb923c', 8);
+        return;
+    }
     const nx = dx / dist;
     const ny = dy / dist;
     r.x = g.ax + nx * g.length - r.w / 2;
@@ -528,27 +530,12 @@ function keepInBounds(r) {
     if (r.y + r.h >= view.h) land(r, view.h);
 }
 
-/** Phase exits and phase blockers (Platformer): you start this step inside a card (you phased into it by flipping dimension, or it
- *  appeared). A card with a phase exit pushes you out of that side, straight through it if need be.
- *  Otherwise, phase blockers:
- *  The collision code would push you out the usual way: onto the top if your feet are near it, otherwise out of the
- *  side nearer your middle. If that would put you in a blocker, you go out the nearest side that is free instead. */
+/** Phase exits (Platformer): you start this step inside a card (you phased into it by flipping dimension, or it appeared). A card
+ *  with a phase exit pushes you out of that side, straight through it if need be. Other cards push you out the usual way. */
 function phaseOut(r) {
-    const free = (s, sd) => {
-        const p = exitBox(r, s, sd);
-        return p.x >= 0 && p.x + p.w <= view.w && p.y >= 0 && p.y + p.h <= view.h && !PF.blockers.some((b) => overlaps(p, b));
-    };
     const inLevel = (s, sd) => { const p = exitBox(r, s, sd); return p.x >= 0 && p.x + p.w <= view.w && p.y >= 0 && p.y + p.h <= view.h; };
     for (const s of G.solids) {
-        if (!overlaps(r, s)) continue;
-        if (s.phaseExit && inLevel(s, s.phaseExit)) { pushOut(r, s, s.phaseExit); continue; } // this card says which way
-        if (!PF.blockers.length) continue;
-        const usual = r.vy >= 0 && r.y + r.h - s.y <= TOL ? 'up' : r.x + r.w / 2 < s.x + s.w / 2 ? 'left' : 'right';
-        if (free(s, usual)) continue; // the usual push is fine
-        const sides = [['up', r.y + r.h - s.y], ['down', s.y + s.h - r.y], ['left', r.x + r.w - s.x], ['right', s.x + s.w - r.x]].sort((a, b) => a[1] - b[1]);
-        const pick = sides.find(([sd]) => free(s, sd));
-        if (!pick) continue; // boxed in on every side: the usual push it is
-        pushOut(r, s, pick[0]);
+        if (overlaps(r, s) && s.phaseExit && inLevel(s, s.phaseExit)) pushOut(r, s, s.phaseExit);
     }
 }
 function pushOut(r, s, side) {
@@ -559,8 +546,7 @@ function pushOut(r, s, side) {
 }
 // --- moves a map can turn on (LEVEL.data.moves) ------------------------------------------------------------------
 //   phaseDash  flip during a dash (or just before it): the rest of that dash passes through every card, ledge and spring.
-//              Where it ends, you are pushed out of whatever you are in, like phasing into a card (phase exits and
-//              blockers count).
+//              Where it ends, you are pushed out of whatever you are in, like phasing into a card (phase exits count).
 //   hookZip    flip while hooked: you teleport to the hook point (right next to it, on your side of the rope, never
 //              inside the card) and keep your swing speed.
 // On those maps the flip key does this as well as (phase dash) or instead of (hook zip) flipping the dimension.
@@ -610,7 +596,7 @@ export function flipAction() {
     if (!pfOn() || inCountdown()) return;
     const r = local;
     if (r.frozen) return;
-    if (levelMove('hookZip') && r.grapple.active) { hookZip(r); return; }
+    if (levelMove('hookZip') && r.grapple.active) { withMirror(r, () => hookZip(r)); return; } // (the other way up with flipped gravity)
     if (levelMove('phaseDash')) { if (r.dashTimer > 0) startPhase(r); else r.phaseBuffer = PHASE_BUFFER; }
     flipDimension();
 }
@@ -618,7 +604,7 @@ export function flipAction() {
 function moveAndCollide(r, dt) {
     if (r.phasing && (r.dashTimer <= 0 || r.grapple.active || !pfOn())) r.phasing = false; // the dash is over: back in the world, pushed out below
     if (r.phasing) { phaseStep(r, dt); return; }
-    if (pfOn() && (PF.blockers.length || PF.phaseExits)) phaseOut(r);
+    if (pfOn() && PF.phaseExits) phaseOut(r);
     const steps = Math.min(8, Math.max(1, Math.ceil((Math.max(Math.abs(r.vx), Math.abs(r.vy)) * dt) / 6)));
     const h = dt / steps;
     r.grounded = false;
@@ -721,7 +707,7 @@ function endSlide(r) {
 
 // --- actions ---------------------------------------------------------------
 /** Dash. In the dash lab, `vec` is the direction held ({x, y}) and a charge replaces the cooldown. */
-export function triggerDash(r, dir, vec = null) {
+function triggerDashCore(r, dir, vec = null) {
     if (r.dashTimer > 0 || r.frozen) return;
     const charges = pfOn() && PF.dashMode === 'charges';
     const limited = pfOn() && !charges; // Platformer: only DASH_LIMIT dashes until you refill
@@ -775,7 +761,7 @@ function slingshot(r) {
     spawnParticles(r.x + r.w / 2, r.y + r.h / 2, '#f59e0b', 14);
     for (let i = 0; i < 3; i++) addAfterimage(r);
 }
-export function handleJump(r) {
+function handleJumpCore(r) {
     if (r.frozen) return;
     if (r.climbTime > 0 && r.wallSide === 0) endClimb(r); // climbing a no-wall-jump card: let go, then a normal (double) jump
     // Sliding: stand up first (and carry the speed into the jump).
@@ -830,7 +816,7 @@ export function handleJump(r) {
 }
 
 /** Mid-air S / Down: dive straight down. */
-export function fastFall(r) {
+function fastFallCore(r) {
     if (r.grounded || r.grapple.active || r.vy <= -180 || r.frozen || r.climbTime > 0) return; // while climbing, S only adds climb speed
     r.fastFalling = true;
     r.vy = Math.max(r.vy, FAST_FALL_SPEED);
@@ -849,8 +835,104 @@ function flyStep(r, dt, { left, right, up, down }) {
     r.grounded = false;
 }
 
+// --- gravity blocks and portals ------------------------------------------------------------------------------------
+// A GRAVITY BLOCK is a card with "grav": true. TOUCH one (any side) and gravity flips for you: you fall up, away from it, until
+// you touch a gravity RESTORE block (a card with "gravBack": true, the other way up) or any normal block (any other card,
+// ledge or spring) or the floor. While it is flipped everything works like it does the right way up, only upside down: the
+// physics runs in a mirror (you and the world flipped top to bottom for the step, then flipped back), so you can walk on the
+// underside of gravity blocks, jump away from them, wall jump, slide, dash, hook and ride boosts. The top of the level is the
+// ground then. The controls turn with you: up (the jump key) is away from your feet for the jump, a dash, the hook and the rope.
+// A PORTAL is a see-through zone with a link number. Walk into one and you come out of the next portal with the same number,
+// with the speed you had. You cannot go back through until you have stepped out of the one you arrived at.
+let mirrored = false;
+/** The world flipped top to bottom (built the first time it is needed after a scan, see scanWorld). */
+function buildMirror() {
+    const flip = (o) => ({ ...o, y: view.h - o.y - o.h });
+    const turn = { up: 'down', down: 'up' };
+    return {
+        solids: G.solids.map((s) => { const m = flip(s); if (turn[s.phaseExit]) m.phaseExit = turn[s.phaseExit]; return m; }),
+        platforms: G.platforms.map(flip),
+        boosts: PF.boosts.map((b) => ({ ...flip(b), dir: (360 - b.dir) % 360 })),
+        drains: PF.drains.map(flip),
+    };
+}
+function mirrorRunner(r) {
+    r.y = view.h - r.y - r.h;
+    r.vy = -r.vy;
+    if (r.dashY !== null) r.dashY = -r.dashY;
+    if (r.grapple.active) r.grapple.ay = view.h - r.grapple.ay;
+}
+/** Run fn the right way up for a runner whose gravity is flipped (and plainly for everyone else). */
+function withMirror(r, fn) {
+    if (mirrored || !r.gravFlip || !pfOn()) return fn();
+    const m = PF.mirror || (PF.mirror = buildMirror());
+    const keep = [G.solids, G.platforms, PF.boosts, PF.drains];
+    [G.solids, G.platforms, PF.boosts, PF.drains] = [m.solids, m.platforms, m.boosts, m.drains];
+    mirrored = true;
+    mirrorRunner(r);
+    try { return fn(); } finally {
+        mirrorRunner(r);
+        mirrored = false;
+        [G.solids, G.platforms, PF.boosts, PF.drains] = keep;
+    }
+}
+const nearBox = (r, s, m = 1.5) => r.x < s.x + s.w + m && r.x + r.w > s.x - m && r.y < s.y + s.h + m && r.y + r.h > s.y - m;
+/** Touching a normal block: any card that is not a gravity block, a ledge or a spring, or the floor. */
+const touchesNormal = (r) => r.y + r.h >= view.h - 0.5 || G.solids.some((s) => !s.grav && !s.gravBack && nearBox(r, s)) || G.platforms.some((p) => nearBox(r, p));
+function setGravFlip(r, on) {
+    r.gravFlip = on;
+    r.grounded = false;
+    r.coyoteTimer = 0;
+    r.fastFalling = false;
+    spawnParticles(r.x + r.w / 2, r.y + r.h / 2, '#e879f9', 14);
+    if (r === local) popText(r.x + r.w / 2, r.y - 14, on ? 'Gravity flipped' : 'Gravity back', '#f0abfc', 0.9);
+}
+/** After a step: touching a gravity block flips gravity, touching a restore block puts it back, and so does a normal block. A
+ *  gravity block you touch wins over normal blocks you touch at the same time (a restore block wins over a flip block). */
+function updateGravity(r) {
+    const touched = G.solids.filter((s) => (s.grav || s.gravBack) && nearBox(r, s));
+    if (touched.length) {
+        if (touched.some((s) => s.gravBack)) { if (r.gravFlip) setGravFlip(r, false); }
+        else if (!r.gravFlip) setGravFlip(r, true);
+        return;
+    }
+    if (r.gravFlip && touchesNormal(r)) setGravFlip(r, false);
+}
+/** Walk into a portal: come out of the next one with the same link number, with your speed. */
+function touchPortals(r) {
+    const inside = PF.portals.filter((p) => overlaps(r, p));
+    if (r.portalLock && !inside.some((p) => p.link === r.portalLock)) r.portalLock = 0; // stepped out of the one you arrived at
+    if (r.portalLock || !inside.length) return;
+    const from = inside[0];
+    const group = PF.portals.filter((p) => p.link === from.link);
+    if (group.length < 2) return; // nothing at the other end
+    const to = group[(group.indexOf(from) + 1) % group.length];
+    spawnParticles(r.x + r.w / 2, r.y + r.h / 2, portalColor(from.link), 12);
+    r.x = clamp(to.x + to.w / 2 - r.w / 2, 0, view.w - r.w);
+    r.y = clamp(to.y + to.h / 2 - r.h / 2, 0, view.h - r.h);
+    r.portalLock = from.link;
+    r.grapple.active = false;
+    if (r.climbTime > 0) endClimb(r);
+    spawnParticles(r.x + r.w / 2, r.y + r.h / 2, portalColor(to.link), 12);
+    for (let i = 0; i < 2; i++) addAfterimage(r);
+}
+export const PORTAL_COLORS = ['#22d3ee', '#fb923c', '#f472b6', '#facc15', '#60a5fa', '#f87171']; // by link number (no green: that is the cards)
+export const portalColor = (link) => PORTAL_COLORS[(Math.max(1, link) - 1) % PORTAL_COLORS.length];
 /** Advance one runner by `dt` seconds. input = { left, right, up, down } booleans. */
 export function stepRunner(r, dt, rawInput) {
+    if (pfOn() && (r.gravFlip || PF.hasGrav)) {
+        withMirror(r, () => stepRunnerCore(r, dt, rawInput));
+        updateGravity(r);
+    } else stepRunnerCore(r, dt, rawInput);
+    if (pfOn() && PF.portals.length) touchPortals(r);
+}
+// The moves you start yourself run in the mirror too, so with gravity flipped every control is the other way up with you: the
+// jump key and "up" (for a dash, the straight-up hook and reeling the rope in) all mean away from your feet, the way you jump.
+export function handleJump(r) { return withMirror(r, () => handleJumpCore(r)); }
+export function fastFall(r) { return withMirror(r, () => fastFallCore(r)); }
+export function toggleGrapple(r, straightUp = false) { return withMirror(r, () => toggleGrappleCore(r, straightUp)); }
+export function triggerDash(r, dir, vec = null) { return withMirror(r, () => triggerDashCore(r, dir, vec)); }
+function stepRunnerCore(r, dt, rawInput) {
     // Frozen runners (Freeze Tag) cannot act at all.
     if (r.frozen) {
         r.vx = 0;
@@ -1023,8 +1105,29 @@ function touchBoosts(r, dt) {
 // ===========================================================================
 // GRAPPLE
 // ===========================================================================
+/** A boost zone you are in that pushes you away from (ax, ay): a rope hooked there would hold you against the push (a taut rope
+ *  takes away the part of your speed that pulls it tight), so you could climb or swing straight through a boost that is
+ *  meant to stop you. The grapple does not get to do that: this is only checked by the grapple, boosts work as ever. */
+function boostAgainstRope(r, ax, ay) {
+    if (!pfOn() || !PF.boosts.length) return null;
+    const cx = r.x + r.w / 2, cy = r.y + 5;
+    const dist = Math.hypot(cx - ax, cy - ay) || 1;
+    const ox = (cx - ax) / dist, oy = (cy - ay) / dist; // from the hook towards you
+    for (const b of PF.boosts) {
+        if (!overlaps(r, b)) continue;
+        const a = (b.dir * Math.PI) / 180;
+        if (Math.cos(a) * ox - Math.sin(a) * oy > ROPE_BOOST_DOT) return b; // (screen y grows downward)
+    }
+    return null;
+}
+const ROPE_BOOST_DOT = 0.35; // a push within about 70 degrees of straight away from the hook counts
 function attachHook(r, x, y, dist) {
     const g = r.grapple;
+    if (boostAgainstRope(r, x, y)) { // no hooking from inside a boost that pushes you away from the hook: no jump back, no kick
+        spawnParticles(r.x + r.w / 2, r.y + 4, '#fb923c', 6);
+        if (r === local) popText(r.x + r.w / 2, r.y - 8, 'Jammed', '#fdba74', 0.6);
+        return;
+    }
     g.active = true;
     g.ax = x;
     g.ay = y;
@@ -1043,7 +1146,7 @@ function attachHook(r, x, y, dist) {
 /** The top edge of the level as a grapple anchor (Platformer), also in the "nearest anchor" fallback. The side walls
  *  of the level cannot be hooked. */
 export const GRAPPLE_EDGES = { on: true };
-export function toggleGrapple(r, straightUp = false) {
+function toggleGrappleCore(r, straightUp = false) {
     if (r.grapple.active) { r.grapple.active = false; return; }
     if (r.frozen) return;
 
@@ -1833,6 +1936,8 @@ export function drawRunner(r, label = null) {
     const lift = sk?.top || 0;                               // how far it stands above a normal hat (names and tags go over it)
     const g = sk ? skinGeometry(r, performance.now()) : null;
     if (sk?.alpha) ctx.globalAlpha *= sk.alpha;
+    const flip = !!r.gravFlip && isPlatformer(); // gravity flipped: drawn upside down (the name and tags stay the right way up)
+    if (flip) { ctx.save(); ctx.translate(0, 2 * (y + h / 2)); ctx.scale(1, -1); }
     sk?.before?.(ctx, g);
     if (r.grounded && !r.sliding) {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
@@ -1907,7 +2012,7 @@ export function drawRunner(r, label = null) {
         ctx.lineWidth = 1;
         ctx.strokeRect(x - 1, y + 1, w + 2, h);
     }
-
+    if (flip) ctx.restore();
     if (label) {
         ctx.font = '700 8px Lato, sans-serif';
         ctx.textAlign = 'center';
@@ -2081,7 +2186,6 @@ export function drawDebug() {
 //   cards   solid boxes        ledges  one-way platforms      springs  bouncy pads
 //   flags   checkpoints, in order (the last one finishes the race)       pickups  coins: they refill your dashes
 //   boosts  speed boost zones you pass through: they bring you up to their speed (power) their way (dir, in degrees)
-//   blockers  phase blockers: not solid; when you are pushed out of a card you phased into, you never land in one
 //   drains  dash drains: not solid; while you are inside one, all your dashes are gone
 //   flags   type: none (checkpoint, in order), "any" (finish: any one of them, after the checkpoints), "trigger"
 //           (touch it and every object with the same key appears). Objects with a key are hidden until then.
@@ -2107,8 +2211,8 @@ export function defaultLevel() {
         ledges: [],
         springs: [],
         boosts: [],
-        blockers: [],
         drains: [],
+        portals: [],
         flags: [{ x: 960, y: 500 }],
         pickups: [],
         texts: [],
@@ -2131,6 +2235,8 @@ function cleanRect(o, minW, minH, fixedH, isCard = false) {
     const rect = { x, y, w, h, dim: DIMS.includes(o.dim) ? o.dim : 'both' };
     if (isCard && o.noWallJump === true) rect.noWallJump = true; // these two are only written when they are on
     if (isCard && o.noGrapple === true) rect.noGrapple = true;
+    if (isCard && o.grav === true) rect.grav = true; // a gravity block (only written when it is one)
+    else if (isCard && o.gravBack === true) rect.gravBack = true; // or a gravity restore block (never both)
     if (isCard && PHASE_EXITS.includes(o.phaseExit)) rect.phaseExit = o.phaseExit; // phase into it: out this side (not written = nearest)
     const key = cleanKey(o.key);
     if (key) rect.key = key; // hidden until a trigger flag with this key is touched
@@ -2163,6 +2269,14 @@ function cleanBoost(o) {
     rect.power = finite(o.power, BOOST_POWER.min, BOOST_POWER.max, BOOST_POWER.def);
     return rect;
 }
+/** A portal: a zone with a link number (1 to 99); two with the same number are the two ends. */
+function cleanPortal(o) {
+    const rect = cleanRect(o, 16, 16);
+    if (!rect) return null;
+    const n = Math.round(Number(o.link));
+    rect.link = Number.isFinite(n) ? clamp(n, 1, KEY_MAX) : 1;
+    return rect;
+}
 /** A line of text on the map (decoration and hints). */
 function cleanText(o) {
     if (!o || typeof o !== 'object') return null;
@@ -2173,6 +2287,15 @@ function cleanText(o) {
     return { x, y, text, size: finite(o.size, 8, 96, 20) };
 }
 
+export const COIN_R = 6, COIN_R_MIN = 4, COIN_R_MAX = 60; // a coin's radius (6 unless the map says otherwise)
+/** A coin: a point, and a radius only when it is not the usual one (so older maps keep their best times). */
+function cleanPickup(o) {
+    const p = cleanPoint(o);
+    if (!p) return null;
+    const r = Math.round(Number(o.r));
+    if (Number.isFinite(r) && r !== COIN_R) p.r = clamp(r, COIN_R_MIN, COIN_R_MAX);
+    return p;
+}
 function cleanPoint(o) {
     if (!o || typeof o !== 'object') return null;
     const x = finite(o.x, 0, LEVEL_W, NaN);
@@ -2186,7 +2309,7 @@ const cleanList = (list, fn) => (Array.isArray(list) ? list.slice(0, MAX_OBJECTS
  *  from the input (extra keys, huge lists, odd types) survives. */
 export function sanitizeLevel(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    if (!['spawn', 'cards', 'ledges', 'springs', 'boosts', 'blockers', 'drains', 'flags', 'pickups', 'texts'].some((k) => k in raw)) return null; // not a level at all
+    if (!['spawn', 'cards', 'ledges', 'springs', 'boosts', 'drains', 'portals', 'flags', 'pickups', 'texts'].some((k) => k in raw)) return null; // not a level at all
     const name = String(raw.name ?? 'Untitled').replace(/[^\w .\-]/g, '').trim().slice(0, 40) || 'Untitled';
     return {
         name,
@@ -2195,10 +2318,10 @@ export function sanitizeLevel(raw) {
         ledges: cleanList(raw.ledges, (o) => cleanRect(o, 8, 4, 12)),
         springs: cleanList(raw.springs, (o) => cleanRect(o, 16, 4, 14)),
         boosts: cleanList(raw.boosts, cleanBoost),
-        blockers: cleanList(raw.blockers, (o) => cleanRect(o, 8, 8)),
         drains: cleanList(raw.drains, (o) => cleanRect(o, 8, 8)),
+        portals: cleanList(raw.portals, cleanPortal),
         flags: cleanList(raw.flags, cleanFlag),
-        pickups: cleanList(raw.pickups, cleanPoint),
+        pickups: cleanList(raw.pickups, cleanPickup),
         texts: cleanList(raw.texts, cleanText),
         moves: Array.isArray(raw.moves) ? MOVE_IDS.filter((m) => raw.moves.includes(m)) : [], // moves only this map has
     };
@@ -2214,6 +2337,7 @@ function loadSavedLevel() {
 /** The level being played or edited. */
 export const LEVEL = { data: defaultLevel() };
 
+const MAP_INDEX = new Map(); // layout key -> place in MAPS.list (so a key from another player finds its level)
 /** The built-in maps in play order (read from maps/1-index.json). index is -1 while you are on your own map. */
 export const MAPS = { list: [{ name: LEVEL.data.name, level: defaultLevel(), world: 0 }], worlds: [{ name: 'Maps', start: 0, count: 1 }], index: 0, loaded: false }; // loaded: the list came from the maps folder
 
@@ -2244,8 +2368,8 @@ ${L.moves.length ? `  "moves": ${JSON.stringify(L.moves)},\n` : ''}  "cards": ${
   "ledges": ${rows(L.ledges)},
   "springs": ${rows(L.springs)},
   "boosts": ${rows(L.boosts)},
-  "blockers": ${rows(L.blockers)},
   "drains": ${rows(L.drains)},
+  "portals": ${rows(L.portals)},
   "flags": ${rows(L.flags)},
   "pickups": ${rows(L.pickups)},
   "texts": ${rows(L.texts)}
@@ -2259,6 +2383,9 @@ function setLevel(data, index = -1) {
     LEVEL.data = data;
     MAPS.index = index;
     PF.dim = 0;
+    PF.race.doneKey = ''; // a new level: not finished yet (the Party waits on this)
+    local.gravFlip = false;
+    local.portalLock = 0;
     setSel([]);
     EDIT.drag = null;
     EDIT.box = null;
@@ -2276,7 +2403,7 @@ export function applyLevel(raw) {
 }
 
 export function clearLevel() {
-    setLevel({ name: 'Untitled', spawn: { x: 100, y: LEVEL_H }, cards: [], ledges: [], springs: [], boosts: [], blockers: [], drains: [], flags: [], pickups: [], texts: [], moves: [] });
+    setLevel({ name: 'Untitled', spawn: { x: 100, y: LEVEL_H }, cards: [], ledges: [], springs: [], boosts: [], drains: [], portals: [], flags: [], pickups: [], texts: [], moves: [] });
     saveLevelLocal();
 }
 
@@ -2296,8 +2423,8 @@ export function setLevelName(name) {
 function levelSignature(L = LEVEL.data) {
     const parts = [L.spawn, L.cards, L.ledges, L.springs, L.flags, L.pickups]; // not the name or the texts
     if (L.boosts.length) parts.push(L.boosts); // only when there are any, so maps without boosts keep their best times
-    if (L.blockers.length) parts.push({ blockers: L.blockers });
     if (L.drains.length) parts.push({ drains: L.drains });
+    if (L.portals.length) parts.push({ portals: L.portals }); // only when there are any, so older maps keep their best times
     if (L.moves.length) parts.push({ moves: L.moves }); // a map with extra moves is raced separately // only when there are any, so older maps keep their best times
     return JSON.stringify(parts);
 }
@@ -2865,6 +2992,8 @@ export function setBuiltinMaps(input) {
     const showingBuiltin = MAPS.index >= 0;
     MAPS.list = list;
     MAPS.worlds = info;
+    MAP_INDEX.clear();
+    list.forEach((m, i) => { const k = mapKey(m.level); if (!MAP_INDEX.has(k)) MAP_INDEX.set(k, i); });
     NO_DEV_TIMES.clear(); // maps in a world without dev times: no Dev ghost, no medals, and no new dev ghost is saved for them
     for (const m of list) if (!info[m.world].devTimes) NO_DEV_TIMES.add(mapKey(m.level));
     if (showingBuiltin && !EDIT.on) { // show the file's version of the map you are on
@@ -2876,6 +3005,20 @@ export function setBuiltinMaps(input) {
     return true;
 }
 
+/** The place in the built-in maps of the level with this layout key, or -1 (a map of someone's own). */
+export const mapIndexOf = (key) => (MAP_INDEX.has(key) ? MAP_INDEX.get(key) : -1);
+/** "Bot - Slide Rule" for a layout key, 'a map of their own' for one that is not built in, '' for none. */
+export function levelLabelOf(key) {
+    if (!key) return '';
+    const i = mapIndexOf(key);
+    return i < 0 ? 'a map of their own' : `${MAPS.worlds[MAPS.list[i].world]?.name || 'Maps'} · ${MAPS.list[i].name}`;
+}
+/** Party: hold = '' (normal), 'follow' (you stay with another player, so you do not move on by yourself) or 'wait'
+ *  (you have finished and wait for the player you are with). note is shown while you are finished. */
+export function setPartyHold(hold, note = '') {
+    PF.advanceHold = hold === 'follow' || hold === 'wait' ? hold : '';
+    PF.partyNote = note || '';
+}
 /** Go to built-in map number i (wraps around). Returns its name. */
 export function selectMap(i) {
     const n = MAPS.list.length;
@@ -2921,13 +3064,15 @@ function buildLevelWorld() {
     const cur = PF.dim ? 'b' : 'a';
     const show = (o) => (EDIT.on || !o.key || PF.triggered.has(o.key)) && (!useDim || o.dim === 'both' || o.dim === cur);
     const box = (o, extra = {}) => ({ x: o.x, y: o.y, w: o.w, h: o.h, ...extra });
-    G.solids = L.cards.filter(show).map((o) => box(o, { noWallJump: !!o.noWallJump, noGrapple: !!o.noGrapple, phaseExit: o.phaseExit || null }));
+    G.solids = L.cards.filter(show).map((o) => box(o, { noWallJump: !!o.noWallJump, noGrapple: !!o.noGrapple, grav: !!o.grav, gravBack: !!o.gravBack, phaseExit: o.phaseExit || null }));
+    PF.hasGrav = G.solids.some((s) => s.grav || s.gravBack);
+    PF.mirror = null;
     PF.phaseExits = G.solids.some((s) => s.phaseExit);
     G.platforms = [...L.ledges.filter(show).map((o) => box(o)), ...L.springs.filter(show).map((o) => box(o, { spring: true }))];
-    PF.pickups = L.pickups.map((p, id) => ({ id, x: p.x, y: p.y }));
+    PF.pickups = L.pickups.map((p, id) => ({ id, x: p.x, y: p.y, r: p.r || COIN_R }));
     PF.boosts = L.boosts.map((o, id) => ({ ...o, id })).filter(show);
-    PF.blockers = L.blockers.filter(show).map((o) => box(o));
     PF.drains = L.drains.filter(show).map((o) => box(o));
+    PF.portals = L.portals.filter(show).map((o, id) => box(o, { id, link: o.link }));
 }
 
 // --- editor model ----------------------------------------------------------
@@ -2938,20 +3083,22 @@ export const EDIT = {
     on: false, tool: 'select', snap: 10, dim: 'both',
     sel: null, sels: [], drag: null, box: null,
     boostDir: 0, boostPower: BOOST_POWER.def, // what the next boost gets (the last ones you picked)
+    portalLink: 1,                            // what the next portal gets
+    coinR: COIN_R,                            // what the next coin gets
     flagType: 'order', flagKey: 1,            // what the next flag gets
     clip: null, pasteCount: 0, hover: { x: 0, y: 0 }, hoverSet: false,
 };
 
-const TOOL_KIND = { card: 'cards', nwcard: 'cards', ledge: 'ledges', spring: 'springs', boost: 'boosts', blocker: 'blockers', drain: 'drains', flag: 'flags', pickup: 'pickups' };
+const TOOL_KIND = { card: 'cards', nwcard: 'cards', ledge: 'ledges', spring: 'springs', boost: 'boosts', drain: 'drains', gravcard: 'cards', gravback: 'cards', portal: 'portals', flag: 'flags', pickup: 'pickups' };
 const RECT_SPEC = {
     cards: { minW: 16, minH: 16, defW: 160, defH: 120 },
     ledges: { minW: 16, fixedH: 12, defW: 120 },
     springs: { minW: 24, fixedH: 14, defW: 80 },
     boosts: { minW: 16, minH: 16, defW: 60, defH: 60 },
-    blockers: { minW: 8, minH: 8, defW: 60, defH: 60 },
     drains: { minW: 8, minH: 8, defW: 60, defH: 60 },
+    portals: { minW: 16, minH: 16, defW: 40, defH: 80 },
 };
-const LISTS = ['cards', 'ledges', 'springs', 'boosts', 'blockers', 'drains', 'flags', 'pickups', 'texts'];
+const LISTS = ['cards', 'ledges', 'springs', 'boosts', 'drains', 'portals', 'flags', 'pickups', 'texts'];
 const isRectKind = (k) => k in RECT_SPEC;
 const snapv = (v) => (EDIT.snap ? Math.round(v / EDIT.snap) * EDIT.snap : Math.round(v));
 const same = (a, b) => a.kind === b.kind && a.index === b.index;
@@ -2992,8 +3139,8 @@ export function selectedItems() {
 /** The area an object occupies (for picking and for drawing the selection). */
 function boundsOf(kind, o) {
     if (kind === 'spawn') return { x: o.x - 8, y: o.y - STAND_H, w: 16, h: STAND_H };
+    if (kind === 'pickups') { const rr = Math.max(9, (o.r || COIN_R) + 3); return { x: o.x - rr, y: o.y - rr, w: rr * 2, h: rr * 2 }; }
     if (kind === 'flags') return { x: o.x - 12, y: o.y - 34, w: 30, h: 34 };
-    if (kind === 'pickups') return { x: o.x - 9, y: o.y - 9, w: 18, h: 18 };
     if (kind === 'texts') return { x: o.x, y: o.y - o.size, w: Math.max(16, o.text.length * o.size * 0.56), h: o.size * 1.3 };
     return { x: o.x, y: o.y, w: o.w, h: o.h };
 }
@@ -3008,7 +3155,7 @@ function hitTest(x, y) {
     for (const kind of ['texts', 'flags', 'pickups']) {
         for (let i = L[kind].length - 1; i >= 0; i--) if (inside(boundsOf(kind, L[kind][i]), x, y, 2)) return { kind, index: i };
     }
-    for (const kind of ['springs', 'ledges', 'boosts', 'blockers', 'drains', 'cards']) {
+    for (const kind of ['springs', 'ledges', 'boosts', 'drains', 'portals', 'cards']) {
         for (let i = L[kind].length - 1; i >= 0; i--) {
             const o = L[kind][i];
             if (!inside(boundsOf(kind, o), x, y, kind === 'cards' ? 0 : 3)) continue;
@@ -3096,6 +3243,11 @@ export function editorPointer(type, rawX, rawY, additive = false) {
     if (type === 'down') {
         const tool = EDIT.tool;
         if (tool === 'select') {
+            const one = selectedItem();
+            if (one && one.kind === 'pickups' && !additive) { // the handle on the right edge of a selected coin: drag it to resize
+                const rr = one.item.r || COIN_R;
+                if (Math.abs(x - (one.item.x + rr)) <= 7 && Math.abs(y - one.item.y) <= 7) { EDIT.drag = { mode: 'coin', changed: false }; return; }
+            }
             const hit = hitTest(x, y);
             if (hit) {
                 const ref = { kind: hit.kind, index: hit.index };
@@ -3133,6 +3285,7 @@ export function editorPointer(type, rawX, rawY, additive = false) {
             if (L[kind].length >= MAX_OBJECTS) return;
             const p = { x: snapv(x), y: snapv(y) };
             if (kind === 'flags' && EDIT.flagType !== 'order') { p.type = EDIT.flagType; if (p.type === 'trigger') p.key = EDIT.flagKey; }
+            if (kind === 'pickups' && EDIT.coinR !== COIN_R) p.r = EDIT.coinR;
             fit(kind, p);
             L[kind].push(p);
             setSel([{ kind, index: L[kind].length - 1 }]);
@@ -3142,8 +3295,15 @@ export function editorPointer(type, rawX, rawY, additive = false) {
             if (L[kind].length >= MAX_OBJECTS) return;
             const o = { x: snapv(x), y: snapv(y), w: 0, h: RECT_SPEC[kind].fixedH ?? 0, dim: EDIT.dim };
             if (tool === 'nwcard') o.noWallJump = true;
+            if (tool === 'gravcard') o.grav = true;
+            if (tool === 'gravback') o.gravBack = true;
+            if (kind === 'portals') o.link = EDIT.portalLink;
             if (kind === 'boosts') { o.dir = EDIT.boostDir; o.power = EDIT.boostPower; }
             L[kind].push(o);
+            if (kind === 'portals') { // the second portal of a pair is placed: the next one starts a new pair
+                const used = (n) => L.portals.filter((q) => q.link === n).length;
+                if (used(o.link) >= 2) { let n = 1; while (n < KEY_MAX && used(n) >= 2) n++; EDIT.portalLink = n; }
+            }
             setSel([{ kind, index: L[kind].length - 1 }]);
             EDIT.drag = { mode: 'create', sx: o.x, sy: o.y, changed: true };
         }
@@ -3173,6 +3333,11 @@ export function editorPointer(type, rawX, rawY, additive = false) {
                 item.x = Math.min(d.sx, x2);
                 item.w = Math.abs(x2 - d.sx);
                 if (!spec.fixedH) { item.y = Math.min(d.sy, y2); item.h = Math.abs(y2 - d.sy); }
+            } else if (d.mode === 'coin') {
+                const rr = clamp(Math.round(Math.abs(x - item.x)), COIN_R_MIN, COIN_R_MAX);
+                if (rr === COIN_R) delete item.r; else item.r = rr;
+                EDIT.coinR = rr;
+                d.changed = true;
             } else if (d.mode === 'resize') {
                 const o = d.origs[0];
                 item.w = snapv(o.w + (x - d.sx));
@@ -3287,9 +3452,13 @@ export function updateSelected(patch) {
     if (!items.length) return false;
     if (patch.dim && DIMS.includes(patch.dim)) for (const s of items) if (isRectKind(s.kind)) s.item.dim = patch.dim;
     if ('phaseExit' in patch) for (const s of items) if (s.kind === 'cards') { if (PHASE_EXITS.includes(patch.phaseExit)) s.item.phaseExit = patch.phaseExit; else delete s.item.phaseExit; }
-    for (const flag of ['noWallJump', 'noGrapple']) { // card switches: stored only when on
+    for (const flag of ['noWallJump', 'noGrapple', 'grav', 'gravBack']) { // card switches: stored only when on
         if (typeof patch[flag] !== 'boolean') continue;
-        for (const s of items) if (s.kind === 'cards') { if (patch[flag]) s.item[flag] = true; else delete s.item[flag]; }
+        for (const s of items) {
+            if (s.kind !== 'cards') continue;
+            if (patch[flag]) { s.item[flag] = true; if (flag === 'grav') delete s.item.gravBack; if (flag === 'gravBack') delete s.item.grav; } // a flip block or a restore block, not both
+            else delete s.item[flag];
+        }
     }
     const flagsSel = items.filter((s) => s.kind === 'flags');
     if ('flagType' in patch && ['order', 'any', 'trigger'].includes(patch.flagType)) {
@@ -3307,6 +3476,14 @@ export function updateSelected(patch) {
     if ('key' in patch) { // objects: appear when a trigger flag with this key is touched (0 = always there)
         const key = cleanKey(Math.round(Number(patch.key)));
         for (const s of items) if (isRectKind(s.kind)) { if (key) s.item.key = key; else delete s.item.key; }
+    }
+    if ('r' in patch && Number.isFinite(Number(patch.r))) { // coins: their size
+        EDIT.coinR = clamp(Math.round(Number(patch.r)), COIN_R_MIN, COIN_R_MAX);
+        for (const s of items) if (s.kind === 'pickups') { if (EDIT.coinR === COIN_R) delete s.item.r; else s.item.r = EDIT.coinR; }
+    }
+    if ('link' in patch && Number.isFinite(Number(patch.link))) { // portals: which pair they belong to
+        EDIT.portalLink = clamp(Math.round(Number(patch.link)), 1, KEY_MAX);
+        for (const s of items) if (s.kind === 'portals') s.item.link = EDIT.portalLink;
     }
     const boostsSel = items.filter((s) => s.kind === 'boosts');
     if ('dir' in patch && BOOST_DIRS.includes(Number(patch.dir))) {
@@ -3334,7 +3511,122 @@ export function updateSelected(patch) {
 }
 
 // --- drawing ---------------------------------------------------------------
-const DIM_COLOR = { both: '#86a689', a: '#7dd3fc', b: '#c4b5fd' };
+// Everything is told apart by a pattern or a shape and by how light it is, not only by colour (colour-blind friendly):
+//   a plain card strip is sage; dimension A is light blue with "/" stripes; dimension B is dark violet with "\" stripes;
+//   no wall jump is orange with vertical bars; no grapple is yellow with dots; both fade from orange into yellow with both.
+const STRIP_COLORS = { both: ['#b4cfb8', '#7c9d82'], a: ['#7dd3fc', '#0ea5e9'], b: ['#8b5cf6', '#4c1d95'] };
+const DIM_BORDER = { both: '#c7cdd1', a: '#0369a1', b: '#4c1d95' };
+/** Paint the top strip of a card (or a ledge): a smooth gradient with its pattern on top. */
+function paintStrip(x, y, w, h, dim, nwj, ng, plain = null) {
+    if (w <= 0 || h <= 0) return;
+    const ga = ctx.globalAlpha;
+    const special = nwj || ng;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    let base;
+    if (special) {
+        base = ctx.createLinearGradient(x, 0, x + w, 0);
+        base.addColorStop(0, nwj ? '#fb923c' : '#fde047');
+        base.addColorStop(1, ng ? '#facc15' : '#ea580c');
+    } else {
+        base = ctx.createLinearGradient(0, y, 0, y + h);
+        const [top, bottom] = plain || STRIP_COLORS[dim] || STRIP_COLORS.both;
+        base.addColorStop(0, top);
+        base.addColorStop(1, bottom);
+    }
+    ctx.fillStyle = base;
+    ctx.fillRect(x, y, w, h);
+    if (special) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
+        const share = (px) => (nwj && ng ? (px - x) / w : null); // both: bars fade out and dots fade in, left to right
+        if (nwj) for (let px = x + 4; px < x + w; px += 8) { const t = share(px); ctx.globalAlpha = ga * (t === null ? 1 : 1 - t); ctx.fillRect(px, y, 3, h); }
+        if (ng) {
+            for (let py = y + 4, row = 0; py < y + h + 4; py += 8, row++) {
+                for (let px = x + 4 + (row % 2) * 4; px < x + w; px += 8) {
+                    const t = share(px);
+                    ctx.globalAlpha = ga * (t === null ? 1 : t);
+                    ctx.beginPath(); ctx.arc(px, py, 1.9, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+        }
+        ctx.globalAlpha = ga;
+    } else if (dim === 'a' || dim === 'b') {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = dim === 'a' ? 'rgba(255, 255, 255, 0.8)' : 'rgba(255, 255, 255, 0.5)';
+        for (let px = x - h; px < x + w; px += 9) {
+            ctx.beginPath();
+            if (dim === 'a') { ctx.moveTo(px, y + h); ctx.lineTo(px + h, y); } else { ctx.moveTo(px, y); ctx.lineTo(px + h, y + h); }
+            ctx.stroke();
+        }
+    }
+    const sheen = ctx.createLinearGradient(0, y, 0, y + h); // light on top, fading down: a smooth strip, not a flat band
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.4)');
+    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+}
+const TAU2 = Math.PI * 2;
+/** Flag colours by state, as [light, dark] for the gradient. Checkpoints: red before the race, yellow for the next one,
+ *  grey for later ones, green once done. Finish flags: purple. Trigger flags: blue, green once used. */
+const FLAG_COLORS = {
+    check: { idle: ['#fca5a5', '#dc2626'], next: ['#fef08a', '#eab308'], later: ['#e2e8f0', '#94a3b8'], done: ['#86efac', '#16a34a'] },
+    finish: { idle: ['#d8b4fe', '#9333ea'], next: ['#e9d5ff', '#a855f7'], later: ['#f3e8ff', '#d8b4fe'] },
+    trigger: { idle: ['#93c5fd', '#2563eb'], done: ['#86efac', '#16a34a'] },
+};
+/** A flag: a pennant (checkpoint or finish, the finish with a star) or a small square banner (trigger, with its key). Filled
+ *  with a gradient and a soft light on top like the cards, with a thin dark outline. */
+function drawFlag(f, kind, state, label, pulse) {
+    const top = f.y - 34;
+    ctx.save();
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(f.x, f.y);
+    ctx.lineTo(f.x, top);
+    ctx.stroke();
+    const shape = () => {
+        ctx.beginPath();
+        if (kind === 'trigger') ctx.rect(f.x, top, 18, 13); // a square banner
+        else { ctx.moveTo(f.x, top); ctx.lineTo(f.x + 20, top + 7); ctx.lineTo(f.x, top + 14); ctx.closePath(); }
+    };
+    const [light, dark] = (FLAG_COLORS[kind][state] || FLAG_COLORS[kind].idle);
+    const g = ctx.createLinearGradient(f.x, top, f.x + 14, top + 14);
+    g.addColorStop(0, light);
+    g.addColorStop(1, dark);
+    if (state === 'next') { ctx.globalAlpha = 0.7 + 0.3 * pulse; ctx.shadowColor = dark; ctx.shadowBlur = 8 * pulse; } // the next one pulses
+    shape();
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.save();
+    ctx.clip();
+    const sheen = ctx.createLinearGradient(0, top, 0, top + 14);
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.45)');
+    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(f.x, top, 22, 14);
+    ctx.restore();
+    shape();
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (label) {
+        ctx.font = '800 9px Lato, sans-serif';
+        ctx.textAlign = 'center';
+        const lx = f.x + (kind === 'trigger' ? 9 : 6), ly = top + 10;
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = kind === 'trigger' ? 'rgba(15, 23, 42, 0.75)' : 'rgba(255, 255, 255, 0.85)'; // a halo, so it reads on the gradient
+        ctx.strokeText(label, lx, ly);
+        ctx.fillStyle = kind === 'trigger' ? '#ffffff' : '#0f172a';
+        ctx.fillText(label, lx, ly);
+    }
+    ctx.restore();
+}
 
 function rrect(x, y, w, h, r) {
     ctx.beginPath();
@@ -3382,6 +3674,107 @@ function drawBoost(b, faded) {
         ctx.restore();
     }
 }
+/** hex colour + alpha -> rgba() */
+const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`; };
+/** A gravity block. Flip: deep violet, magenta chevrons sliding UP, solid border. Restore: deep teal-blue, cyan chevrons sliding
+ *  DOWN, dashed border. They differ in direction and in outline as well as colour, and never look like a (green) card. */
+function drawGravCard(c) {
+    const back = !!c.gravBack;
+    const t = performance.now() * 0.001;
+    const [top, bottom] = back ? ['#0e7490', '#082f49'] : ['#5b21b6', '#1e1b4b'];
+    rrect(c.x, c.y, c.w, c.h, 5);
+    const body = ctx.createLinearGradient(0, c.y, 0, c.y + c.h);
+    body.addColorStop(0, top);
+    body.addColorStop(1, bottom);
+    ctx.fillStyle = body;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = back ? 'rgba(165, 243, 252, 0.85)' : 'rgba(240, 171, 252, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const gap = 24, off = (t * 28) % gap;
+    for (let x = c.x + 15; x < c.x + c.w - 4; x += 30) {
+        if (back) for (let y = c.y - gap + off; y < c.y + c.h + gap; y += gap) { ctx.beginPath(); ctx.moveTo(x - 7, y - 3); ctx.lineTo(x, y + 4); ctx.lineTo(x + 7, y - 3); ctx.stroke(); }
+        else for (let y = c.y + c.h + gap - off; y > c.y - gap; y -= gap) { ctx.beginPath(); ctx.moveTo(x - 7, y + 3); ctx.lineTo(x, y - 4); ctx.lineTo(x + 7, y + 3); ctx.stroke(); }
+    }
+    const fade = Math.min(14, c.h / 3); // the chevrons fade in and out at the edges: smooth, not cut off
+    const edgeTop = ctx.createLinearGradient(0, c.y, 0, c.y + fade);
+    edgeTop.addColorStop(0, top); edgeTop.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = edgeTop; ctx.fillRect(c.x, c.y, c.w, fade);
+    const edgeBottom = ctx.createLinearGradient(0, c.y + c.h - fade, 0, c.y + c.h);
+    edgeBottom.addColorStop(0, 'rgba(0, 0, 0, 0)'); edgeBottom.addColorStop(1, bottom);
+    ctx.fillStyle = edgeBottom; ctx.fillRect(c.x, c.y + c.h - fade, c.w, fade);
+    ctx.restore();
+    rrect(c.x, c.y, c.w, c.h, 5);
+    ctx.save();
+    ctx.shadowColor = back ? '#22d3ee' : '#d946ef';
+    ctx.shadowBlur = 9;
+    ctx.strokeStyle = back ? '#67e8f9' : '#e879f9';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash(back ? [7, 4] : []);
+    ctx.stroke();
+    ctx.restore();
+}
+/** A portal: a glowing ring with a slow swirl, in the colour of its link number (both ends match). */
+function drawPortal(p, faded) {
+    const col = portalColor(p.link);
+    const t = performance.now() * 0.001;
+    const cx = p.x + p.w / 2, cy = p.y + p.h / 2, rx = p.w / 2, ry = p.h / 2;
+    ctx.save();
+    ctx.globalAlpha = faded ? 0.25 : 1;
+    ctx.translate(cx, cy);
+    ctx.scale(rx, ry); // draw on a unit circle, stretched to the box
+    const lw = 2.4 / Math.min(rx, ry);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    glow.addColorStop(0, hexA(col, 0.04));
+    glow.addColorStop(0.65, hexA(col, 0.26));
+    glow.addColorStop(1, hexA(col, 0.6));
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = col;
+    ctx.beginPath(); ctx.arc(0, 0, 0.94, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha *= 0.85;
+    for (let k = 0; k < 3; k++) { // swirl arms
+        const a0 = t * (k % 2 ? -1.5 : 1.2) + (k * Math.PI * 2) / 3;
+        ctx.beginPath(); ctx.arc(0, 0, 0.7 - k * 0.17, a0, a0 + 1.9); ctx.stroke();
+    }
+    ctx.restore();
+    { // a shape in the middle (circle, triangle, square, diamond, plus, cross by link number): pairs match by shape as well as colour
+        const q = Math.max(4, Math.min(9, Math.min(p.w, p.h) * 0.2));
+        const shape = (p.link - 1) % 6;
+        ctx.save();
+        ctx.globalAlpha = faded ? 0.3 : 1;
+        ctx.translate(cx, cy);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        if (shape === 0) ctx.arc(0, 0, q, 0, Math.PI * 2);
+        else if (shape === 1) { ctx.moveTo(0, -q); ctx.lineTo(q, q * 0.8); ctx.lineTo(-q, q * 0.8); ctx.closePath(); }
+        else if (shape === 2) ctx.rect(-q * 0.85, -q * 0.85, q * 1.7, q * 1.7);
+        else if (shape === 3) { ctx.moveTo(0, -q * 1.2); ctx.lineTo(q * 1.1, 0); ctx.lineTo(0, q * 1.2); ctx.lineTo(-q * 1.1, 0); ctx.closePath(); }
+        else if (shape === 4) { ctx.moveTo(-q, 0); ctx.lineTo(q, 0); ctx.moveTo(0, -q); ctx.lineTo(0, q); }
+        else { ctx.moveTo(-q, -q); ctx.lineTo(q, q); ctx.moveTo(q, -q); ctx.lineTo(-q, q); }
+        const line = shape >= 4;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = line ? 5 : 2.5;
+        ctx.stroke();
+        if (line) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.4; ctx.stroke(); } else { ctx.fillStyle = '#ffffff'; ctx.fill(); }
+        ctx.restore();
+    }
+    if (EDIT.on) { // the link number, so pairs can be told apart
+        ctx.save();
+        ctx.globalAlpha = faded ? 0.4 : 1;
+        ctx.font = '800 11px Lato, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(String(p.link), cx, cy + Math.min(p.h / 2 - 3, 20));
+        ctx.restore();
+    }
+}
 /** A dash drain: a purple zone with crossed-out dash arrows. Inside it you have no dashes. */
 function drawDrain(d, faded) {
     ctx.save();
@@ -3406,25 +3799,6 @@ function drawDrain(d, faded) {
             ctx.beginPath(); ctx.moveTo(x - 6 - pulse, y + 7); ctx.lineTo(x + 6 + pulse, y - 7); ctx.stroke();
         }
     }
-    ctx.restore();
-}
-/** A phase blocker: a grey hatched zone. Not solid; you are never pushed out of a card into it. */
-function drawBlocker(b, faded) {
-    ctx.save();
-    ctx.globalAlpha = faded ? 0.25 : 1;
-    ctx.beginPath();
-    ctx.rect(b.x, b.y, b.w, b.h);
-    ctx.fillStyle = 'rgba(100, 116, 139, 0.10)';
-    ctx.fill();
-    ctx.save();
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
-    ctx.lineWidth = 1.5;
-    for (let x = b.x - b.h; x < b.x + b.w; x += 10) { ctx.beginPath(); ctx.moveTo(x, b.y + b.h); ctx.lineTo(x + b.h, b.y); ctx.stroke(); }
-    ctx.restore();
-    ctx.strokeStyle = '#64748b';
-    ctx.setLineDash([4, 3]);
-    ctx.strokeRect(b.x, b.y, b.w, b.h);
     ctx.restore();
 }
 /** The small blue key number on an object that a trigger flag makes appear. */
@@ -3476,24 +3850,25 @@ export function drawLevel() {
     for (const c of L.cards) {
         ctx.globalAlpha = faded(c) ? 0.25 : 1;
         ctx.setLineDash(faded(c) ? [5, 4] : []);
+        if (c.grav || c.gravBack) { drawGravCard(c); continue; }
         rrect(c.x, c.y, c.w, c.h, 4);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
-        // No wall jump: red. No grapple: purple. Both: red border, the top strip half red and half purple.
-        const special = c.noWallJump || c.noGrapple;
-        ctx.strokeStyle = c.noWallJump ? '#dc2626' : c.noGrapple ? '#7c3aed' : '#c7cdd1';
-        ctx.lineWidth = special ? 2.5 : 1.5;
+        // Cards that take a move away, and the dimension cards, are told apart by pattern and brightness as well as colour (see paintStrip).
+        const nwj = !!c.noWallJump, ng = !!c.noGrapple, special = nwj || ng;
+        const stripH = Math.min(26, c.h * 0.4), sx = c.x + 1, sw = c.w - 2;
+        if (special) { // a faint wash over the whole card, and an edge that fades from one colour into the other
+            ctx.fillStyle = nwj && ng ? 'rgba(251, 146, 60, 0.09)' : nwj ? 'rgba(251, 146, 60, 0.09)' : 'rgba(250, 204, 21, 0.12)';
+            ctx.fill();
+            const edge = ctx.createLinearGradient(c.x, 0, c.x + c.w, 0);
+            edge.addColorStop(0, nwj ? '#c2410c' : '#a16207');
+            edge.addColorStop(1, ng ? '#a16207' : '#c2410c');
+            ctx.strokeStyle = edge;
+        } else ctx.strokeStyle = DIM_BORDER[c.dim] || DIM_BORDER.both;
+        ctx.lineWidth = special ? 2.5 : c.dim === 'both' ? 1.5 : 2;
         ctx.stroke();
-        const stripH = Math.min(26, c.h * 0.4);
-        if (c.noWallJump && c.noGrapple) {
-            ctx.fillStyle = '#fca5a5';
-            ctx.fillRect(c.x + 1, c.y + 1, (c.w - 2) / 2, stripH);
-            ctx.fillStyle = '#c4b5fd';
-            ctx.fillRect(c.x + 1 + (c.w - 2) / 2, c.y + 1, (c.w - 2) / 2, stripH);
-        } else {
-            ctx.fillStyle = c.noWallJump ? '#fca5a5' : c.noGrapple ? '#c4b5fd' : DIM_COLOR[c.dim];
-            ctx.fillRect(c.x + 1, c.y + 1, c.w - 2, stripH);
-        }
+        paintStrip(sx, c.y + 1, sw, stripH, c.dim, nwj, ng);
+        if (special && c.dim !== 'both') paintStrip(sx, c.y + 1 + stripH, sw, Math.max(0, Math.min(5, c.h - stripH - 3)), c.dim, false, false); // its dimension, in a band under the strip
         if (c.phaseExit) { // phase exit: an arrow the way you come out
             ctx.save();
             ctx.globalAlpha *= 0.55;
@@ -3504,16 +3879,6 @@ export function drawLevel() {
             ctx.fillText({ left: '←', right: '→', up: '↑', down: '↓' }[c.phaseExit], c.x + c.w / 2, c.y + c.h / 2 + (c.h > 60 ? 8 : 0));
             ctx.restore();
         }
-        if (special && c.h >= 30) {
-            const label = c.noWallJump && c.noGrapple ? (c.w >= 200 ? 'NO WALL JUMP · NO GRAPPLE' : c.w >= 70 ? 'NO WJ · NO HOOK' : '') : c.noWallJump ? (c.w >= 90 ? 'NO WALL JUMP' : '') : (c.w >= 80 ? 'NO GRAPPLE' : '');
-            if (label) {
-                ctx.font = '800 9px Lato, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillStyle = c.noWallJump ? '#7f1d1d' : '#4c1d95';
-                ctx.fillText(label, c.x + c.w / 2, c.y + 14);
-                ctx.textAlign = 'left';
-            }
-        }
         ctx.fillStyle = '#e2e8f0';
         for (let ly = c.y + Math.min(26, c.h * 0.4) + 10; ly < c.y + c.h - 8; ly += 12) ctx.fillRect(c.x + 8, ly, Math.max(0, (c.w - 16) * (0.5 + 0.4 * Math.abs(Math.sin(ly)))), 4);
     }
@@ -3521,79 +3886,72 @@ export function drawLevel() {
 
     for (const l of L.ledges) {
         ctx.globalAlpha = faded(l) ? 0.25 : 1;
+        paintStrip(l.x, l.y, l.w, l.h, l.dim, false, false, l.dim === 'both' ? ['#cbd5e1', '#64748b'] : null);
         rrect(l.x, l.y, l.w, l.h, 3);
-        ctx.fillStyle = l.dim === 'both' ? '#94a3b8' : DIM_COLOR[l.dim];
-        ctx.fill();
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
     }
     for (const s of L.springs) {
         ctx.globalAlpha = faded(s) ? 0.25 : 1;
         rrect(s.x, s.y, s.w, s.h, 4);
-        ctx.fillStyle = '#22c55e';
+        const pad = ctx.createLinearGradient(0, s.y, 0, s.y + s.h);
+        pad.addColorStop(0, '#fde68a');
+        pad.addColorStop(1, '#f59e0b');
+        ctx.fillStyle = pad;
         ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         for (let x = s.x + 6, up = true; x < s.x + s.w - 4; x += 8, up = !up) ctx.lineTo(x, s.y + (up ? 3 : s.h - 3));
         ctx.stroke();
     }
     for (const b of L.boosts) drawBoost(b, faded(b));
-    for (const b of L.blockers) drawBlocker(b, faded(b));
     for (const d of L.drains) drawDrain(d, faded(d));
+    for (const p of L.portals) drawPortal(p, faded(p));
     ctx.globalAlpha = 1;
     // Key badges: objects that appear when a trigger flag is touched (while editing, and while still hidden)
-    for (const kind of ['cards', 'ledges', 'springs', 'boosts', 'blockers', 'drains']) {
+    for (const kind of ['cards', 'ledges', 'springs', 'boosts', 'drains', 'portals']) {
         for (const o of L[kind]) if (o.key && (EDIT.on || !PF.triggered.has(o.key))) keyBadge(o.x + 8, o.y + 8, o.key);
     }
-    { // coins: grabbing one refills your dashes; it comes back after a moment
+    { // coins: grabbing one refills your dashes; it comes back after a moment. Any size.
         L.pickups.forEach((p, i) => {
             if (!EDIT.on && PF.coinsTaken.has(i)) return;
-            ctx.fillStyle = '#facc15';
-            ctx.strokeStyle = '#a16207';
-            ctx.lineWidth = 1.5;
+            const rad = p.r || COIN_R;
+            const cy = p.y + (EDIT.on ? 0 : Math.sin(performance.now() * 0.005 + i) * 2);
+            const g = ctx.createRadialGradient(p.x - rad * 0.3, cy - rad * 0.3, rad * 0.1, p.x, cy, rad);
+            g.addColorStop(0, '#fef9c3');
+            g.addColorStop(1, '#eab308');
+            ctx.fillStyle = g;
+            ctx.strokeStyle = '#713f12';
+            ctx.lineWidth = Math.max(1.6, rad * 0.14);
             ctx.beginPath();
-            ctx.arc(p.x, p.y + (EDIT.on ? 0 : Math.sin(performance.now() * 0.005 + i) * 2), 6, 0, Math.PI * 2);
+            ctx.arc(p.x, cy, rad, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
+            if (rad >= 9) { // a ring inside the bigger ones
+                ctx.strokeStyle = 'rgba(113, 63, 18, 0.5)';
+                ctx.lineWidth = Math.max(1.2, rad * 0.08);
+                ctx.beginPath();
+                ctx.arc(p.x, cy, rad * 0.58, 0, Math.PI * 2);
+                ctx.stroke();
+            }
         });
     }
-
     const order = orderFlags(L);
     const pulse = 0.7 + Math.sin(performance.now() * 0.008) * 0.3;
-    L.flags.forEach((f) => { // checkpoints (in order), finish flags (any one), trigger flags (blue, with their key)
+    L.flags.forEach((f) => { // checkpoints (in order), finish flags (any one, with a star) and trigger flags (with their key)
         const R = PF.race;
         const racing = PF.game === 'race' && !EDIT.on;
         const i = order.indexOf(f);
-        let color, label = '';
-        if (f.type === 'trigger') {
-            color = racing && PF.triggered.has(f.key) ? '#4ade80' : '#3b82f6';
-            label = String(f.key);
-        } else if (f.type === 'any') {
-            color = !racing ? '#a855f7' : R.next >= order.length ? `rgba(168, 85, 247, ${pulse})` : '#d8b4fe';
-            label = '★';
-        } else {
-            const state = !racing ? 'idle' : i < R.next ? 'done' : i === R.next ? 'next' : 'later';
-            color = state === 'done' ? '#4ade80' : state === 'next' ? `rgba(250, 204, 21, ${pulse})` : state === 'later' ? '#94a3b8' : '#ef4444';
-            if (order.length > 1) label = String(i + 1);
-        }
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(f.x, f.y);
-        ctx.lineTo(f.x, f.y - 34);
-        ctx.stroke();
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        if (f.type === 'trigger') ctx.rect(f.x, f.y - 34, 18, 13); // a square banner
-        else { ctx.moveTo(f.x, f.y - 34); ctx.lineTo(f.x + 20, f.y - 27); ctx.lineTo(f.x, f.y - 20); }
-        ctx.fill();
-        if (label) {
-            ctx.font = '800 9px Lato, sans-serif';
-            ctx.fillStyle = f.type === 'trigger' ? '#ffffff' : '#0f172a';
-            ctx.textAlign = 'center';
-            ctx.fillText(label, f.x + (f.type === 'trigger' ? 9 : 6), f.y - 24);
-        }
+        let kind = 'check', state = 'idle', label = '';
+        if (f.type === 'trigger') { kind = 'trigger'; label = String(f.key); state = racing && PF.triggered.has(f.key) ? 'done' : 'idle'; }
+        else if (f.type === 'any') { kind = 'finish'; label = '★'; state = !racing ? 'idle' : R.next >= order.length ? 'next' : 'later'; }
+        else { state = !racing ? 'idle' : i < R.next ? 'done' : i === R.next ? 'next' : 'later'; if (order.length > 1) label = String(i + 1); }
+        drawFlag(f, kind, state, label, pulse);
     });
-
     if (EDIT.on) { // where you start
         const b = boundsOf('spawn', L.spawn);
         ctx.strokeStyle = '#2563eb';
@@ -3625,6 +3983,10 @@ export function drawEditor() {
         ctx.strokeRect(bb.x - 2, bb.y - 2, bb.w + 4, bb.h + 4);
     }
     ctx.setLineDash([]);
+    if (items.length === 1 && items[0].kind === 'pickups') { // a coin's resize handle
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(items[0].item.x + (items[0].item.r || COIN_R) - 4, items[0].item.y - 4, 9, 9);
+    }
     if (items.length === 1 && isRectKind(items[0].kind)) { // the resize handle
         const bb = boundsOf(items[0].kind, items[0].item);
         ctx.fillStyle = '#2563eb';
@@ -3665,7 +4027,7 @@ export const HINT = { flip: 'Enter' };
 export const inCountdown = () => isPlatformer() && PF.countdown > 0 && !EDIT.on;
 
 /** Does this map have anything that only exists in one dimension? Flipping only does something if it does. */
-export const levelHasDims = (L = LEVEL.data) => [...L.cards, ...L.ledges, ...L.springs, ...L.boosts, ...L.blockers, ...L.drains].some((o) => o.dim !== 'both');
+export const levelHasDims = (L = LEVEL.data) => [...L.cards, ...L.ledges, ...L.springs, ...L.boosts, ...L.drains, ...L.portals].some((o) => o.dim !== 'both');
 
 /** Grind switch: loop the level you are on instead of moving on after finishing it (remembered by the browser). */
 export function setGrind(on) {
@@ -3736,6 +4098,8 @@ export function labRestart() {
     PF.countdown = isPlatformer() ? COUNTDOWN : 0;
     const R = PF.race;
     Object.assign(R, { next: 0, t: 0, done: false, doneAt: 0, rec: [], recT: 0, practiced: false, dashed: false });
+    local.gravFlip = false; // gravity is the right way up at the start, and no portal is holding you
+    local.portalLock = 0;
     CAM.snap = true; // the camera starts on you, no pan across the level
     local.dashCharges = 1;
     refillDashes(local);
@@ -3756,7 +4120,7 @@ function touchItems(dt) {
     for (const [id, t] of PF.coinsTaken) { if (t <= dt) PF.coinsTaken.delete(id); else PF.coinsTaken.set(id, t - dt); }
     if (r.airDashes < DASH_LIMIT) {
         for (const p of PF.pickups) {
-            if (PF.coinsTaken.has(p.id) || !touching(r, { x: p.x - 7, y: p.y - 7, w: 14, h: 14 })) continue;
+            if (PF.coinsTaken.has(p.id) || !touching(r, { x: p.x - p.r - 1, y: p.y - p.r - 1, w: 2 * p.r + 2, h: 2 * p.r + 2 })) continue;
             PF.coinsTaken.set(p.id, COIN_RESPAWN);
             refillDashes(r);
             spawnParticles(p.x, p.y, '#facc15', 10);
@@ -3791,8 +4155,9 @@ function raceUpdate(dt) {
     const anys = finishFlags();
     R.flags = order;
     if (R.done) {
+        if (PF.advanceHold === 'wait') { R.doneAt = 1; return; } // finished: stay here until the player you are with has finished too
         if ((R.doneAt -= dt) <= 0) {
-            if (PF.nextMap && !PF.grind && MAPS.index >= 0 && MAPS.list.length > 1) bridge.toast(`Next map: ${nextMap(1)}`); // starts it too
+            if (PF.nextMap && !PF.grind && !PF.advanceHold && MAPS.index >= 0 && MAPS.list.length > 1) bridge.toast(`Next map: ${nextMap(1)}`); // starts it too
             else bridge.respawn(); // respawn calls labRestart
         }
         return;
@@ -3818,6 +4183,8 @@ function raceUpdate(dt) {
     }
     R.done = true;
     R.doneAt = 3;
+    R.doneKey = mapKey(); // finished this layout (kept until the level changes; the Party sees it)
+    bridge.levelFinished();
     if (PRACTICE.on || R.practiced) { // a practice run: nothing is saved
         R.doneAt = 1;
         bridge.toast(`Practice run: ${fmtTime(R.t)} (not saved)`);
@@ -3856,6 +4223,7 @@ function raceDraw() {
     const mi = medalInfo();
     const dg = devGhostOf();
     drawCheckpoint();
+    if (PF.partyNote && R.done) hudPill(PF.partyNote, 3, '#99f6e4');
     if (PRACTICE.on) hudPill(PRACTICE.cp ? 'PRACTICE: restarts go to the checkpoint · click to move it · right-click clears · nothing is saved' : 'PRACTICE: click to set a checkpoint here · nothing is saved', 2, '#c4b5fd');
     if (dg && mi?.seeDev && !R.done && GHOST_SHOW.dev) {
         if (!R.devRunner) R.devRunner = makeRunner('dev-ghost', { ghost: true, skin: 'devil', bodyColor: '#eab308', scarfColor: '#fde047', hatColor: '#a16207' });
@@ -4027,5 +4395,6 @@ export function platformerDraw() {
     const tips = [];
     if (PF.dimensions && levelHasDims()) tips.push(`Dimension ${PF.dim ? 'B' : 'A'} (${HINT.flip} flips)`);
     if (PF.grappleMode === 'aimed') tips.push('E hooks the ringed point, R picks the next');
+    if (local.gravFlip) tips.push('Gravity flipped: a blue arrow block or any normal block puts it back');
     if (tips.length) hudPill(tips.join('   ·   '), PF.game === 'sandbox' ? 0 : 1, '#c4b5fd');
 }

@@ -1,0 +1,23 @@
+{
+  "format": "super-class-bros-level",
+  "version": 1,
+  "name": "Gravpple",
+  "size": [1440, 810],
+  "spawn": {"x":310,"y":500},
+  "cards": [
+    {"x":270,"y":500,"w":120,"h":70,"dim":"both","noGrapple":true},
+    {"x":550,"y":190,"w":290,"h":70,"dim":"both","grav":true}
+  ],
+  "ledges": [],
+  "springs": [],
+  "boosts": [],
+  "drains": [],
+  "portals": [],
+  "flags": [
+    {"x":760,"y":70}
+  ],
+  "pickups": [],
+  "texts": [
+    {"x":490,"y":400,"text":"Gravity blocks flip your character and gravity","size":20}
+  ]
+}

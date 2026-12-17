@@ -51,10 +51,13 @@
                     <div id="server-mode" class="text-[12px] font-bold text-amber-200 truncate">Tag</div>
                     <div id="server-room" class="text-[10px] font-mono text-emerald-300 truncate">UCAS-1</div>
                 </div>
-                <button id="toggle-lobby-btn" title="See every server, join one, or add your own" class="px-3 py-1 rounded-full bg-emerald-600/80 hover:bg-emerald-500 text-[11px] text-white font-bold transition cursor-pointer flex items-center gap-1.5">
-                    <span>Lobby</span>
-                    <span id="lobby-rooms-count" class="px-1 rounded-full bg-black/30 text-[9px]">1</span>
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button id="toggle-party-btn" title="Stay with a player: go where they go" class="px-3 py-1 rounded-full bg-violet-600/80 hover:bg-violet-500 text-[11px] text-white font-bold transition cursor-pointer">Party</button>
+                    <button id="toggle-lobby-btn" title="See every server, join one, or add your own" class="px-3 py-1 rounded-full bg-emerald-600/80 hover:bg-emerald-500 text-[11px] text-white font-bold transition cursor-pointer flex items-center gap-1.5">
+                        <span>Lobby</span>
+                        <span id="lobby-rooms-count" class="px-1 rounded-full bg-black/30 text-[9px]">1</span>
+                    </button>
+                </div>
             </div>
 
             <!-- This server's own controls -->
@@ -181,8 +184,10 @@
             <button data-tool="ledge" title="Drag out a one-way ledge" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Ledge</button>
             <button data-tool="spring" title="Drag out a spring pad" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Spring</button>
             <button data-tool="boost" title="Drag out a speed boost: while you are in it, it brings you up to its speed the way its arrows point (works while grappling)" class="px-1 py-1 rounded bg-slate-700 hover:bg-orange-600 text-[10px] font-semibold cursor-pointer">Boost</button>
-            <button data-tool="blocker" title="Phase blocker: when you phase into a card (by flipping dimension), you are never pushed out into this zone, so you go out another side" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-500 text-[10px] font-semibold cursor-pointer">Blocker</button>
             <button data-tool="drain" title="Dash drain: while you are inside it, all your dashes are gone (land, or touch a wall, flag or coin outside it to get them back)" class="px-1 py-1 rounded bg-slate-700 hover:bg-purple-700 text-[10px] font-semibold cursor-pointer">Drain</button>
+            <button data-tool="gravcard" title="Gravity block: touch it (any side) and gravity flips for you, so you fall up, until you touch a restore block or any normal block" class="px-1 py-1 rounded bg-slate-700 hover:bg-fuchsia-700 text-[10px] font-semibold cursor-pointer">Gravity</button>
+            <button data-tool="gravback" title="Gravity restore block: touch it (any side) and gravity goes back to normal" class="px-1 py-1 rounded bg-slate-700 hover:bg-cyan-700 text-[10px] font-semibold cursor-pointer">Restore</button>
+            <button data-tool="portal" title="Portal: walk in and come out of the other portal with the same link number, with your speed" class="px-1 py-1 rounded bg-slate-700 hover:bg-cyan-700 text-[10px] font-semibold cursor-pointer">Portal</button>
             <button data-tool="flag" title="Place a flag (checkpoints run in the order you place them)" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Flag</button>
             <button data-tool="pickup" title="Place a coin: grabbing it refills your 3 dashes, and it comes back after 2.5 s" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Coin</button>
             <button data-tool="spawn" title="Move the start point" class="px-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-semibold cursor-pointer">Start</button>
@@ -232,6 +237,16 @@
                     <label class="w-16 text-[9px] text-slate-400" title="The speed it brings you up to, its way (100 to 2000; running is about 295)">speed<input id="ed-boost-power" type="number" min="100" max="2000" step="50" class="w-full bg-slate-800 text-white rounded border border-slate-600 px-1 py-0.5 text-[10px]"></label>
                 </div>
             </div>
+            <div id="ed-coin-row" class="hidden">
+                <label class="flex items-center gap-1.5 text-[10px] text-slate-200" title="The coin's radius, 4 to 60 (the usual is 6). You can also drag the square on its right edge.">Coin size (radius)
+                    <input id="ed-coin-r" type="number" min="4" max="60" step="1" class="w-14 bg-slate-800 text-white rounded border border-slate-600 px-1 py-0.5 text-[10px]">
+                </label>
+            </div>
+            <div id="ed-portal-row" class="hidden">
+                <label class="flex items-center gap-1.5 text-[10px] text-slate-200" title="Two portals with the same number are the two ends of one portal. Place two, and the next pair gets the next number.">Portal link
+                    <input id="ed-portal-link" type="number" min="1" max="99" step="1" class="w-14 bg-slate-800 text-white rounded border border-slate-600 px-1 py-0.5 text-[10px]">
+                </label>
+            </div>
             <div id="ed-flag-row" class="hidden">
                 <div class="flex items-end gap-1.5">
                     <label class="min-w-0 flex-1 text-[9px] text-slate-400">flag type
@@ -252,6 +267,8 @@
             <div id="ed-nowj-row" class="hidden">
                 <label class="flex items-center gap-1.5 text-[10px] text-slate-200 cursor-pointer"><input id="ed-nowj" type="checkbox" class="accent-red-500"> No wall jump on these cards</label>
                 <label class="flex items-center gap-1.5 text-[10px] text-slate-200 cursor-pointer"><input id="ed-nogr" type="checkbox" class="accent-violet-500"> No grapple on these cards</label>
+                <label class="flex items-center gap-1.5 text-[10px] text-slate-200 cursor-pointer" title="Land on it and gravity flips for you until you touch a normal block"><input id="ed-grav" type="checkbox" class="accent-fuchsia-500"> Gravity block (flips you up)</label>
+                <label class="flex items-center gap-1.5 text-[10px] text-slate-200 cursor-pointer" title="Touch it and gravity goes back to normal"><input id="ed-grav-back" type="checkbox" class="accent-cyan-500"> Gravity restore block (flips you back)</label>
                 <label class="flex items-center gap-1.5 text-[10px] text-slate-200" title="Phasing into this card (flipping dimension, or it appearing on you) pushes you out of this side, even straight through the card">Phase exit
                     <select id="ed-phase-exit" class="bg-slate-800 text-white rounded border border-slate-600 px-1 py-0.5 text-[10px] cursor-pointer">
                         <option value="">Nearest side (normal)</option><option value="left">&larr; Left</option><option value="right">&rarr; Right</option><option value="up">&uarr; Up (on top)</option><option value="down">&darr; Down (below)</option>
@@ -325,6 +342,10 @@
                     <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: No, you are not required to. Your progress is saved through your Google account, so any skins gained without an account will be saved to your computer locally, not to your account. This is the downside of deployment with pages, but it works.</p>
                 </details>
                 <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
+                    <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: What is the &quot;Export Times&quot;?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
+                    <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: This is right now a feature in development, soon you can chase your friends' ghosts and compete with them.</p>
+                </details>
+                <details class="group rounded-xl bg-slate-800/80 border border-slate-700 open:border-slate-500">
                     <summary class="cursor-pointer select-none px-3 py-2 font-bold text-slate-100 flex items-center justify-between gap-2"><span>Q: I finished the platformer completely, now what?</span><span class="text-slate-500 group-open:rotate-90 transition">&rsaquo;</span></summary>
                     <p class="px-3 pb-2.5 text-slate-300 leading-snug">A: Beat it faster, that's what this game is, speedrunning. I especially recommend Ryan's "Max Control" level. There is one super cool route that requires 2 frame-perfect inputs that gets around 7.5 seconds if done well (I think, I've been trying it for 3 hours total, I've gotten very close, but fumbled the bag).</p>
                 </details>
@@ -337,6 +358,7 @@
             <span class="font-bold text-slate-100">Levels</span>
             <button id="close-levels-btn" class="text-slate-400 hover:text-white font-bold text-sm px-1 cursor-pointer">×</button>
         </div>
+        <div id="levels-who" class="mb-1.5 text-[10px] text-slate-400"></div>
         <div id="levels-list" class="max-h-72 overflow-y-auto space-y-1.5 mb-2.5 pr-0.5"></div>
         <div id="levels-total" class="pt-2 border-t border-slate-700 text-[11px] font-bold text-emerald-300"></div>
         <div class="mt-2 pt-2 border-t border-slate-700 flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -392,8 +414,7 @@
         </div>
         <div id="lobby-list" class="max-h-48 overflow-y-auto space-y-1.5 mb-2.5 pr-0.5"></div>
         <div class="pt-2 border-t border-slate-700 space-y-1.5">
-            <div class="text-[10px] font-bold text-slate-300">Add a server</div>
-            <div id="new-room-modes" class="flex flex-wrap gap-1"></div>
+            <div class="text-[10px] font-bold text-slate-300">Add a server <span class="font-normal text-slate-500">(opens in your current game type)</span></div>
             <div class="flex items-center gap-1.5">
                 <input id="new-room-input" type="text" maxlength="12" placeholder="Server name..." class="min-w-0 flex-1 bg-slate-900 text-emerald-300 font-mono uppercase px-2.5 py-1.5 rounded-lg border border-slate-600 focus:outline-none focus:border-emerald-400 text-xs" />
                 <button id="create-room-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition cursor-pointer">Add</button>
@@ -401,6 +422,20 @@
         </div>
     </div>
 
+    <!-- PARTY: stay with one player (see PARTY in app.js) -->
+    <div id="party-popover" class="hidden fixed bottom-14 left-3 z-[10000] w-[340px] max-w-[calc(100vw-1.5rem)] p-3.5 rounded-2xl bg-[#1f2937]/95 text-white shadow-2xl border border-slate-600 backdrop-blur-md text-xs">
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700">
+            <span class="font-bold text-slate-100">Party</span>
+            <button id="close-party-btn" class="text-slate-400 hover:text-white font-bold text-sm px-1 cursor-pointer">×</button>
+        </div>
+        <p class="text-[10px] text-slate-400 leading-snug mb-2">Follow a player and you go where they go: when they change level, server or game type, you are taken along. You can't pick levels yourself while you follow.</p>
+        <div class="flex items-center justify-between gap-2 mb-2">
+            <div id="party-status" class="text-[11px] text-slate-200 leading-snug"></div>
+            <button id="party-stop" class="hidden shrink-0 px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-rose-600 font-bold text-[10px] cursor-pointer">Stop</button>
+        </div>
+        <label class="flex items-start gap-1.5 text-[10px] text-slate-200 cursor-pointer mb-2" title="On: the player you follow stays on a level until you have finished it too. Off: they move on when they like and you are taken along."><input id="party-wait" type="checkbox" class="mt-0.5 accent-violet-400"> <span>Wait for both of us to finish a level before moving on</span></label>
+        <div id="party-list" class="max-h-52 overflow-y-auto space-y-1.5 pr-0.5"></div>
+    </div>
     <!-- CONTROLS (keys): click a key to remove it, + to add another -->
     <div id="keys-popover" class="hidden fixed bottom-14 left-3 z-[10000] w-[340px] max-w-[calc(100vw-1.5rem)] p-3.5 rounded-2xl bg-[#1f2937]/95 text-white shadow-2xl border border-slate-600 backdrop-blur-md text-xs">
         <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-slate-700">

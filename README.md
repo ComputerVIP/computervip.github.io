@@ -14,10 +14,11 @@ Share a room by adding it to the link: `https://YOUR-SITE/?room=MYROOM`
 
 The bar shows your name, whether you are IT, your tag count, the connection dot and how many players are in the room.
 
-- **⋯** opens the menu. At the top it shows which server you are in, and the **Lobby** button. Below that:
+- **⋯** opens the menu. At the top it shows which server and game type you are in (each game type has its own color), and the **Party** and **Lobby** buttons. Below that:
   - this server's own buttons: **Levels** and **Grind** in the Platformer, or the practice bot options in Tag, its variants and Overdue;
   - **Restart** (**Respawn** outside the Platformer), **Style** (name, color and skins), **Keys** (change the controls) and **Chat**. A small dot on **Style** shows when you have earned a new skin.
-- **Lobby** lists every server with who is in it, and has **Add a server**: pick a type, type a name and click **Add**. There is no room box or server-type dropdown any more; to change type, join a server of that type from the list.
+- **Lobby** lists every server by name (like UCAS-1) with who is in it. Inside each server there is a colored tag for every game type, with how many are playing it. **Click a tag to join that game type on that server.** So a server is one thing, not six: friends on the same name can play different game types and still see each other in the Lobby. **Add a server** takes just a name and opens it in the game type you are in.
+- **Party** (see "Party" below) lets you stay with one player.
 - **Levels** (Platformer only) lists the levels with your best times and the campaign total.
 - **Chat** is for Tag, its variants and Overdue. The Platformer has no chat.
 - With accounts set up (see "Accounts"), the menu also shows **Sign in with Google**.
@@ -31,9 +32,19 @@ The bar shows your name, whether you are IT, your tag count, the connection dot 
 | **Tag** | One player is IT and passes it on by touching someone. |
 | **Infection**, **Freeze Tag**, **Hot Potato** | Tag variants (see below). Every round a random player (or bot) starts as IT. |
 | **Overdue** | A team game on the same page: a red floor rises, grab dots to push it down (see below). Nobody is IT. |
-| **Platformer** | Run through 5 levels to the flag and beat your best time (see below). |
+| **Platformer** | Run through the levels to the flag and beat your best time (see below). |
 
-The same name in two different server types is two different servers. Use **Lobby** to see who is playing where and to add a server.
+A server is a name (UCAS-1). Each game type on it is its own room: players only see and chat with the others in the same game type. Use **Lobby** to see who is playing what, and to join a game type by clicking its tag. Tag colors: Tag yellow, Infection green, Freeze Tag sky blue, Hot Potato orange, Overdue red, Platformer purple.
+
+### Party: stay with one player
+Open **Party** in the menu and click **Follow** next to a player. From then on you go where they go: when they change level, server or game type, you are taken there too. It is made for showing a friend something while you talk, and knowing where they are.
+- While you follow, **the level is theirs to pick**: your Levels buttons, `[` `]` and the Lobby tags tell you to stop following first, and finishing a level does not move you on (it just restarts it, until they move).
+- **Wait for both of us to finish a level** (a box in the Party menu, remembered by the browser). On: the player you follow stays on a level after finishing it, with a note, until you have finished it too; then they move on and you go with them. Off: they move on when they like and you are dragged along, finished or not.
+- The Party menu lists everyone online with their game type and level, and tells you who is following you. If the player you follow goes quiet for about 20 seconds, you stop following.
+- Following uses the lobby messages, so both of you need to be in the game. Levels only travel between built-in levels: if they are on a map of their own, you are told so.
+
+### Who is on which level
+In the Platformer, the **Levels** box shows how many players are on this server's Platformer, and a purple "2 here" tag on each level that has players on it (hover it for their names).
 
 ### Practice bots
 
@@ -99,23 +110,24 @@ The Platformer does not use the page. It plays on its own level, drawn on the sc
 | Move | How it works |
 |---|---|
 | **8-way dash** | Hold a direction (including up or down) when you dash. Dashing cancels a swing. |
-| **Spring pads** | Landing on a spring bounces you. |
+| **Spring pads** | Golden pads with a dark zigzag. Landing on one bounces you. |
 | **Slide** | Hold `S` while running on the floor or a card. Sliding makes you 7 tall instead of 18, so you can slide under low gaps (anything at least 7 tall). |
 | **3 dashes** | After you leave the ground you have 3 dashes; pips above your head show what is left once you use one. They all come back when you stand on the floor, a ledge or a card, touch the side of a card, bounce on a spring, touch any flag, or grab a coin. No-wall-jump cards never refill them, and neither do the level's edges, boosts or the grapple. The rope slingshot uses a dash too. The 0.1s cooldown still applies. |
 | **Slide stacking** | A slide lasts 0.8s. After 0.25s, press `S` again before it ends and you slide again with more speed (each chained slide keeps 1.25x your speed and adds 130, and every stack raises the speed limit). It stacks up to 6 times, to at most 3.4x the run speed. On the Penguin level, stacking with perfect timing crosses in about 2.05s. If you jump out of a stacked slide you keep the speed, and it fades gradually. |
 | **Slide climb** | Slide into a wall and you run up it. The faster your slide, the faster and higher you climb: about 155 high from a plain slide, 345 at 700 speed and 665 at 1000 (a full stack). Each fresh press of `S` while climbing adds a little climb speed (+20, up to 950); holding it does nothing more, and it never fast-falls you off. Run out of wall and you hop over the top, keeping your upward speed. Every wall works, including no-wall-jump cards and the level's edges. Jump to wall-jump off (on a no-wall-jump card you let go with a normal jump instead), hold away from the wall to let go, or dash or grapple out of it. |
 | **Rope slingshot** | Dash while hooked to snap the rope. You fly on the way you were swinging with 1.2x your swing speed, plus 150, plus a bonus for a long rope (up to 200), plus a little lift. It caps at 1600. Release just past the bottom of a swing for distance, or near the top for height; on the way down it throws you at the ground. Hanging still, it flings you forward and up. It uses the dash cooldown. Only in the Platformer: in Tag a dash still cancels the rope. |
-| **Dimensions** | `Enter` flips which half of the level is solid. Things in the other dimension are ghosted. |
+| **Dimensions** | `Enter` flips which half of the level is solid. Things in the other dimension are ghosted. Dimension A cards and ledges are light blue with "/" stripes, dimension B dark violet with "\" stripes, so they can be told apart by pattern as well as colour. |
 | **Phase exits** | A card can have a phase exit (Left, Right, Up or Down, shown as an arrow on it). Phasing into it by flipping dimension, or it appearing on you, always pushes you out of that side, even straight through the whole card: Up puts you on top, Down underneath. If there is no room on that side (for example Down on a card standing on the floor), the normal push happens. Cards without one work as before. |
-| **Phase blockers** | Grey hatched zones. They are not solid. When you phase into a card by flipping dimension (or a card appears on you), you normally get pushed out onto its top if your feet are near it, otherwise out of the side nearer your middle. If that would put you in a blocker, you go out the nearest side that is free instead. Use them to choose which way the "teleport" goes. |
 | **Dash drains** | Purple zones with crossed-out dash arrows. They are not solid. While you are inside one you have no dashes (and a rope slingshot needs a dash, so none of that either). Get them back as usual once you are out: land, touch a wall, a flag or a coin. |
-| **Phase dash** (maps that turn it on) | Flip during a dash, or just before it. The rest of the dash goes through every card, ledge and spring. Where it ends, you are pushed out of whatever you are in, like phasing into a card (phase exits and blockers count). On a map with dimensions it flips them too. |
+| **Phase dash** (maps that turn it on) | Flip during a dash, or just before it. The rest of the dash goes through every card, ledge and spring. Where it ends, you are pushed out of whatever you are in, like phasing into a card (phase exits count). On a map with dimensions it flips them too. |
 | **Hook zip** (maps that turn it on) | Flip while hooked. You teleport to the hook point (just next to it, on your side of the rope) and keep your swing speed. The rope lets go, and the dimension does not flip. |
-| **Flag types** | Yellow/red flags are checkpoints, taken in order. Purple ★ flags are finish flags: once every checkpoint is done (or if there are none), touching any one of them wins. Blue square flags are trigger flags with a key number: touching one makes every object with that key appear (those objects are ghosted, with a blue key badge, until then). They reset when the level restarts. |
-| **No-wall-jump cards** | Cards with a red border and a red tint. You can't wall slide or wall jump on them, and they don't refill your dashes, but they are still solid. |
-| **Speed boosts** | Orange zones with moving arrows. You pass through them. Each boost has a speed. When you enter one, and every 0.1 seconds while you stay in it, your speed in its direction is raised to the boost's speed if it is lower. If you are already faster that way, nothing happens. Speed across it is kept, so a long up boost works like a lift. It works while grappling: you stay hooked and the push goes into your swing. After you leave, the extra speed fades out like after a stacked slide. |
+| **Flag types** | Red pennants are checkpoints, taken in order (numbered when there are several): the next one glows yellow, later ones are grey and done ones green. Purple ★ pennants are finish flags: once every checkpoint is done (or if there are none), touching any one of them wins. Blue square flags are trigger flags with a key number: touching one makes every object with the same key appear (it turns green once used). Flags have the same soft gradient as the cards. Touching any flag refills your dashes. |
+| **No-wall-jump cards** | Cards with an orange top with **dark vertical bars**, an orange border and tint (no text). You can't wall slide or wall jump on them, and they don't refill your dashes, but they are still solid. A card in one dimension shows its dimension stripes in a thin band under the top. |
+| **Speed boosts** | Orange zones with moving arrows. You pass through them. Each boost has a speed. When you enter one, and every 0.1 seconds while you stay in it, your speed in its direction is raised to the boost's speed if it is lower. If you are already faster that way, nothing happens. Speed across it is kept, so a long up boost works like a lift. The grapple cannot be used to get through one: you can't fire a hook from inside a boost that pushes you away from the hook ("Jammed"), and a rope that is pulled tight against such a push snaps. A boost that pushes you towards the hook (a lift under a hook above you) keeps working with the rope. Boosts themselves are not affected. After you leave, the extra speed fades out like after a stacked slide. |
 | **Grappling the edges** | The top edge of the level can be hooked, like a card. The side walls can't. The hook still prefers what it hits in front of you, and a card along the top edge covers it (a no-grapple card there blocks it). |
-| **No-grapple cards** | Cards with a purple border and a purple tint. The hook ignores them and goes for something else (another card, a ledge or the top of the screen). They are still solid. A card that is both has a red border with a half red, half purple top. |
+| **No-grapple cards** | Cards with a yellow top with **dark dots**, a yellow border and tint. The hook ignores them and goes for something else (another card, a ledge or the top of the screen). They are still solid. A card that is both fades smoothly from bars (orange) into dots (yellow). Normal cards have a sage top. |
+| **Gravity blocks** | Two blocks, both solid, neither green like the cards. A **flip block** is deep violet with arrows sliding **up** and a solid glowing border: **touch it on any side and gravity flips for you**, so you fall up. A **restore block** is deep teal with arrows sliding **down** and a dashed border: touch it on any side and gravity goes back to normal. Gravity also goes back when you touch any normal block (another card, a ledge, a spring) or the floor, and a reminder at the top says so while it is flipped. While it is flipped you are drawn upside down and everything works like it does the right way up: you can walk on the underside of blocks (the top of the level is the ground then), jump away from them, wall jump, slide, dash, hook, reel the rope, slingshot and ride boosts. **The controls turn with you**: the jump key and "up" mean away from your feet, the way you jump, so dashing "up" or firing the hook straight up goes away from the block you stand on (down on the screen), and "down" goes towards it. Hook zip and phase dash work the same way. Gravity is the right way up at the start of every attempt. Ghosts are not drawn flipped, and a Practice checkpoint keeps your gravity. |
+| **Portals** | Glowing rings, each pair in its own colour (cyan, orange, pink, yellow, blue, red) and with its own **shape in the middle** (circle, triangle, square, diamond, plus, cross), so the two ends of a pair match by shape too. They are not solid. **Walk into one and you come out of the other portal with the same link number, with your speed.** You can't go straight back: step out of the one you came out of first. A portal with no partner does nothing, and a rope lets go when you go through. |
 
 ### Best times and the campaign
 
@@ -194,11 +206,13 @@ Only in developer mode. Start the Platformer, open `⋯` and click **Editor** (n
 | **Spring** | A bouncy pad. |
 | **Boost** | Drag out a speed boost zone (or click for a 60 x 60 one). Pick its **direction** (8 ways) and **speed** (100 to 2000; running is about 295) in the boxes below. With nothing selected, the boxes set what the next boost gets. |
 | **Flag** | Place a flag. Its **type** box sets what it is: **Checkpoint** (in order; the last one finishes, unless there are finish flags), **Finish** (any one wins, after the checkpoints) or **Trigger** (with a **key**, 1 to 99). With nothing selected, the boxes set what the next flag gets. |
-| **Coin** | A coin. Grabbing it refills your 3 dashes, and it comes back 2.5s later. It is only taken when you are missing a dash. |
-| **Blocker** | Drag out a phase blocker zone (see the Platformer movement table). |
+| **Coin** | A coin. Grabbing it refills your 3 dashes, and it comes back 2.5s later. It is only taken when you are missing a dash. Coins can be any size: drag the square on the right edge of a selected coin, or type it in **Coin size** (radius 4 to 60, usually 6). The size box also sets the size of the next coin you place. |
 | **Drain** | Drag out a dash drain zone: inside it, all your dashes are gone. |
+| **Gravity** | Drag out a gravity flip block. Any selected cards can also be switched with the **Gravity block (flips you up)** box. |
+| **Restore** | Drag out a gravity restore block (flips gravity back). Also a box on selected cards. A card is one or the other, never both. |
+| **Portal** | Drag out a portal. The **Portal link** box (also shown for a selected portal) is the pair number: place two portals with the same number. After the second of a pair, the next portal gets the next number. |
 | **Moves on this map** | Tick **Phase dash** or **Hook zip** (under Map name) to turn that move on for this map only. Other maps, and their times and medals, are not affected. |
-| *(any object)* | **Appears on trigger key**: select cards, ledges, springs, boosts, blockers or drains and give them a key. They stay hidden until a trigger flag with that key is touched. Leave it empty for "always there". |
+| *(any object)* | **Appears on trigger key**: select cards, ledges, springs, boosts, drains or portals and give them a key. They stay hidden until a trigger flag with that key is touched. Leave it empty for "always there". |
 | **Start** | Move the spawn point. |
 | **Text** | Click to place a line of text, then type it in the **Text** box (up to 80 characters). **Size** sets how big it is (8 to 96). Use it for hints like "Slide here". |
 | **Erase** | Click something to delete it. |
@@ -252,15 +266,15 @@ Everything is in design units. `(0, 0)` is the top-left corner, `y` grows downwa
     {"x":960,"y":500}
   ],
   "pickups": [],
-  "blockers": [],
   "drains": [],
+  "portals": [],
   "texts": [
     {"x":320,"y":440,"text":"Run to the flag!","size":24}
   ]
 }
 ```
 
-`cards` are solid, `ledges` can be jumped up through, `springs` bounce you. `blockers` are phase blocker boxes and `drains` are dash drain boxes (maps without them can leave the list out). `"moves"` lists the extra moves the map turns on: `"phaseDash"`, `"hookZip"` or both. It is left out when there are none. A flag can have `"type":"any"` (finish flag) or `"type":"trigger"` with a `"key"` (1 to 99); plain checkpoints have no type. Cards, ledges, springs, boosts, blockers and drains can have a `"key"`: they are hidden until a trigger flag with that key is touched. `boosts` are speed boost zones: a box plus `dir` (degrees: 0 right, 90 up, 180 left, 270 down, or the diagonals in between) and `power`, the speed it brings you up to (100 to 2000; running is about 295). Maps without boosts can leave the list out. A card with `"phaseExit"` (`"left"`, `"right"`, `"up"` or `"down"`) always pushes you out that side when you phase into it. A card with `"noWallJump":true` can't be wall jumped, and one with `"noGrapple":true` can't be hooked. A card can have both. The fields are left out on normal cards. `texts` are drawn on the level and don't collide: `x`/`y` is the left end of the line, `size` is 8 to 96, and `text` is up to 80 characters. Ledges are always 12 tall and springs 14 tall. A map holds up to 200 of each kind. Anything loaded from a file, a link or another player is checked first: unknown fields are dropped, numbers are clamped into the level, and broken entries are skipped.
+`cards` are solid, `ledges` can be jumped up through, `springs` bounce you. `drains` are dash drain boxes and `portals` are portals (each with a `"link"`, 1 to 99; two with the same number are a pair). A card with `"grav":true` is a gravity flip block, and one with `"gravBack":true` a restore block. A coin can have an `"r"` (its radius, 4 to 60; left out when it is the usual 6). Phase blockers were removed: an old map with `"blockers"` still loads, without them (use a card's phase exit instead). Maps without these can leave the lists out. `"moves"` lists the extra moves the map turns on: `"phaseDash"`, `"hookZip"` or both. It is left out when there are none. A flag can have `"type":"any"` (finish flag) or `"type":"trigger"` with a `"key"` (1 to 99); plain checkpoints have no type. Cards, ledges, springs, boosts, blockers and drains can have a `"key"`: they are hidden until a trigger flag with that key is touched. `boosts` are speed boost zones: a box plus `dir` (degrees: 0 right, 90 up, 180 left, 270 down, or the diagonals in between) and `power`, the speed it brings you up to (100 to 2000; running is about 295). Maps without boosts can leave the list out. A card with `"phaseExit"` (`"left"`, `"right"`, `"up"` or `"down"`) always pushes you out that side when you phase into it. A card with `"noWallJump":true` can't be wall jumped, and one with `"noGrapple":true` can't be hooked. A card can have both. The fields are left out on normal cards. `texts` are drawn on the level and don't collide: `x`/`y` is the left end of the line, `size` is 8 to 96, and `text` is up to 80 characters. Ledges are always 12 tall and springs 14 tall. A map holds up to 200 of each kind. Anything loaded from a file, a link or another player is checked first: unknown fields are dropped, numbers are clamped into the level, and broken entries are skipped.
 
 ### Tag variants
 

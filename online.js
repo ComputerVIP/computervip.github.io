@@ -195,30 +195,42 @@ if (channel) {
 }
 
 // ---------------------------------------------------------------------------
-// Lobby discovery: who is in which room, across devices
+// Lobby discovery: who is where, across devices
 // ---------------------------------------------------------------------------
-const lobbies = new Map(); // key -> { key, room, mode, players: Map(id -> {name, color, updatedAt}) }
-const DEFAULT_ROOMS = [['tag', 'UCAS-1'], ['infection', 'UCAS-1'], ['freeze', 'UCAS-1'], ['potato', 'UCAS-1'], ['overdue', 'UCAS-1'], ['platformer', 'UCAS-1']];
+// A server is just a name (UCAS-1). Inside it, each game type (Tag, Infection, ..., Platformer) is its own room, joined by
+// clicking its tag. Everyone sends a small "pulse" every few seconds and when something changes: their name, the server and
+// game type they are in, and for the Party: the level they are on (a layout key), who they follow, whether they wait for
+// that player to finish, the level they finished and when they last moved (a number only compared with their own earlier ones).
+const people = new Map(); // player id -> { id, name, color, room, mode, map, follow, wait, done, moved, updatedAt }
+const DEFAULT_SERVERS = ['UCAS-1'];
+const MAP_KEY = /^[a-z0-9]{1,10}\.\d{1,6}$/;
+const cleanId = (v) => String(v || '').replace(/[^\w-]/g, '').slice(0, 40);
 
-function ensureLobby(mode, room) {
-    const key = `${mode}-${room}`.toLowerCase();
-    if (!lobbies.has(key)) lobbies.set(key, { key, room, mode, players: new Map() });
-    return lobbies.get(key);
-}
-
+/** Everything in a pulse comes from other players' browsers: each field is checked and cut to size. */
 function handleLobbyPulse(msg) {
     if (!msg || msg.type !== 'lobby-pulse' || !msg.room || !msg.playerId) return;
-    ensureLobby(MODES[msg.mode] ? msg.mode : 'tag', String(msg.room).toUpperCase()).players.set(msg.playerId, {
-        name: msg.playerName || 'Runner',
-        color: msg.bodyColor || '#2563eb',
+    const id = cleanId(msg.playerId);
+    if (!id) return;
+    people.set(id, {
+        id,
+        name: String(msg.playerName || 'Runner').slice(0, 14),
+        color: /^#[0-9a-f]{3,8}$/i.test(msg.bodyColor) ? msg.bodyColor : '#2563eb',
+        room: String(msg.room).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12) || 'UCAS-1',
+        mode: MODES[msg.mode] ? msg.mode : 'tag',
+        map: MAP_KEY.test(msg.map) ? msg.map : '',
+        follow: cleanId(msg.follow),
+        wait: msg.wait === true,
+        done: MAP_KEY.test(msg.done) ? msg.done : '',
+        moved: Number(msg.moved) > 0 ? Number(msg.moved) : 0,
         updatedAt: Date.now(),
     });
     hooks.lobby();
 }
 
-/** Announce ourselves to the lobby browser (also counts us locally). */
-export function publishPresence(playerName, bodyColor) {
+/** Announce ourselves to the lobby browser (also counts us locally). extra: { map, follow, wait, done, moved }. */
+export function publishPresence(playerName, bodyColor, extra = {}) {
     const pulse = {
+        ...extra,
         type: 'lobby-pulse', room: G.room, mode: G.mode,
         playerId: G.playerId, playerName, bodyColor, updatedAt: Date.now(),
     };
@@ -227,18 +239,31 @@ export function publishPresence(playerName, bodyColor) {
     if (channel) channel.postMessage(pulse);
 }
 
-/** Drop stale players/rooms and return the rooms to display (current room first). */
-export function getLobbies() {
+/** Forget the players who went quiet. */
+function pruneLobby() {
     const now = Date.now();
-    DEFAULT_ROOMS.forEach(([m, r]) => ensureLobby(m, r));
-    ensureLobby(G.mode, G.room);
-    for (const [key, lobby] of lobbies) {
-        for (const [id, p] of lobby.players) if (now - p.updatedAt > 9000) lobby.players.delete(id);
-        const keep = DEFAULT_ROOMS.some(([m, r]) => `${m}-${r}`.toLowerCase() === key) || key === roomKey();
-        if (!lobby.players.size && !keep) lobbies.delete(key);
-    }
-    return [...lobbies.values()].sort((a, b) =>
-        (b.key === roomKey()) - (a.key === roomKey()) || b.players.size - a.players.size);
+    for (const [id, p] of people) if (now - p.updatedAt > 9000) people.delete(id);
+}
+/** Everyone currently online (including us), as a list. */
+export function getPeople() {
+    pruneLobby();
+    return [...people.values()];
+}
+export function getPerson(id) {
+    pruneLobby();
+    return people.get(id) || null;
+}
+/** The servers to show: [{ room, total, modes: { tag: [players], ... } }], the one you are in first. */
+export function getServers() {
+    const servers = new Map();
+    const ensure = (room) => {
+        if (!servers.has(room)) servers.set(room, { room, total: 0, modes: Object.fromEntries(Object.keys(MODES).map((m) => [m, []])) });
+        return servers.get(room);
+    };
+    DEFAULT_SERVERS.forEach(ensure);
+    ensure(G.room);
+    for (const p of getPeople()) { const sv = ensure(p.room); sv.modes[p.mode].push(p); sv.total++; }
+    return [...servers.values()].sort((a, b) => (b.room === G.room) - (a.room === G.room) || b.total - a.total);
 }
 
 // ===========================================================================
@@ -283,6 +308,7 @@ export function buildPayload() {
         od: overdueSnapshot(), // Overdue host only: the floor, the dots and the round
         glow: isPlatformer() && !!local.devGlow, // beat the dev time on this level
         skin: G.skin, // the skin worn (others check it against the list of skins)
+        gf: !!local.gravFlip, // gravity flipped (drawn upside down)
         updatedAt: Date.now(),
     };
 }
@@ -311,6 +337,7 @@ function copyFields(rp, d) {
         odAt: d.updatedAt || 0,
         devGlow: !!d.glow,
         skin: validSkin(d.skin),
+        gravFlip: !!d.gf,
         lastSeen: Date.now(),
     });
     const a = fromShared(d.gax, d.gby);

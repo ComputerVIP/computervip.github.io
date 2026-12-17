@@ -10,7 +10,7 @@ import {
     drawDebug, platformerUpdate, platformerDraw,
     LEVEL, EDIT, toDesign, drawLevel, levelSpawn, levelToJson, applyLevel, resetLevel, clearLevel, setLevelName,
     setEditing, setEditorTool, editorPointer, editorDelete, updateSelected, selectedItem,
-    MAPS, setBuiltinMaps, selectMap, nextMap, useSavedMap, hasSavedMap, resetRecord, campaign, fmtTime, bestTimeOf,
+    COIN_R, MAPS, mapKey, mapIndexOf, levelLabelOf, setPartyHold, setBuiltinMaps, selectMap, nextMap, useSavedMap, hasSavedMap, resetRecord, campaign, fmtTime, bestTimeOf,
     setDevGhosts, setTargetTimes, medalInfo, DEV_GHOST_OPTS, setDevGhostAutoSave, PF, setGrind, PRACTICE, setPractice, setCheckpoint, clearCheckpoint, restoreCheckpoint, CAM, setCameraZoom, exportRun, medalTimes, setMedal,
     GHOST_SHOW, setGhostShown, exportTimes, importTimes, RIVALS, importRival, removeRival, rivalTimes,
     getRecords, hasRecords, mergeRecords, getProgress, mergeProgress, hasLocalData, clearLocalData,
@@ -20,7 +20,7 @@ import {
 import { SKINS, SKIN_BY_ID } from './skins.js';
 import { cloudConfigured, createCloud, firebaseBackend, WAS_SIGNED_IN } from './cloud.js';
 import { FIREBASE_CONFIG } from './firebase-config.js';
-import { hooks, joinRoom, leaveRoom, send, publishPresence, getLobbies, applyPayload, pushState, stepRemotes } from './online.js';
+import { hooks, joinRoom, leaveRoom, send, publishPresence, getServers, getPeople, getPerson, applyPayload, pushState, stepRemotes } from './online.js';
 
 // ===========================================================================
 // MENUS, CHAT, LOBBY LIST
@@ -34,7 +34,7 @@ const el = {
     chat: $('chat-panel'), chatRoom: $('chat-room-label'), chatLog: $('chat-messages'), chatInput: $('chat-input'),
     chatUnread: $('chat-unread'), moreUnread: $('more-unread'),
     customizer: $('customizer-popover'), nameInput: $('player-name-input'), swatches: $('color-swatch-grid'),
-    lobby: $('lobby-popover'), lobbyList: $('lobby-list'), keys: $('keys-popover'), keysList: $('keys-list'),
+    party: $('party-popover'), lobby: $('lobby-popover'), lobbyList: $('lobby-list'), keys: $('keys-popover'), keysList: $('keys-list'),
     serverMode: $('server-mode'), serverRoom: $('server-room'), hint: $('controls-hint'), respawn: $('respawn-btn'),
     levels: $('levels-popover'), levelList: $('levels-list'), levelTotal: $('levels-total'),
     backdrop: $('level-backdrop'), toast: $('canvas-toast'), trigger: $('secret-ucas-trigger'), pill: $('discovered-tag-pill'),
@@ -57,6 +57,7 @@ const isMenuHidden = () => el.hud.classList.contains('menu-collapsed');
 function closePopovers() {
     el.customizer.classList.add('hidden');
     el.lobby.classList.add('hidden');
+    el.party.classList.add('hidden');
     el.levels.classList.add('hidden');
     el.keys.classList.add('hidden');
     cancelCapture();
@@ -93,7 +94,7 @@ function setBackdrop() {
 
 /** Open one popover and close the others (and the panel, which they would overlap). */
 function togglePopover(which) {
-    const all = { lobby: el.lobby, customizer: el.customizer, levels: el.levels, keys: el.keys };
+    const all = { lobby: el.lobby, party: el.party, customizer: el.customizer, levels: el.levels, keys: el.keys };
     cancelCapture();
     const target = all[which];
     for (const [name, box] of Object.entries(all)) if (name !== which) box.classList.add('hidden');
@@ -137,7 +138,8 @@ const clearChat = () => { el.chatLog.innerHTML = ''; };
 function applyModeUi() {
     el.hud.dataset.mode = G.mode;
     el.serverMode.textContent = MODES[G.mode].label;
-    el.serverRoom.textContent = G.room;
+    el.serverMode.style.color = MODES[G.mode].color; // each game type has its own color
+    el.serverRoom.textContent = G.room + (party.follow ? ` · with ${party.name}` : '');
     el.respawn.textContent = isPlatformer() ? 'Restart' : 'Respawn';
     el.respawn.title = `${el.respawn.textContent} (${keyName(binds.restart[0])})`;
     if (isPlatformer()) toggleChat(false);
@@ -200,38 +202,41 @@ function renderSwatches(onPick) {
     });
 }
 
-function renderLobbies(lobbies, onJoin) {
-    el.lobbyCount.textContent = lobbies.length;
+/** A game type's tag: its own color (solid when someone is in it). */
+const tagStyle = (mode, on = true) => { const c = MODES[mode].color; return `background:${c}${on ? '33' : '14'};color:${on ? c : c + 'aa'};border:1px solid ${c}${on ? '88' : '33'}`; };
+/** The Lobby: every server by name, with a tag for each game type inside it (and how many are in it). Click a tag to join. */
+function renderLobbies(servers, onJoin) {
+    el.lobbyCount.textContent = servers.length;
     if (el.lobby.classList.contains('hidden')) return;
     el.lobbyList.innerHTML = '';
-    for (const lobby of lobbies) {
-        const current = lobby.mode === G.mode && lobby.room === G.room;
-        const count = lobby.players.size;
-        const names = [...lobby.players.values()].map((p) => esc(p.name)).slice(0, 4).join(', ');
-        const badge = lobby.mode === 'tag' ? 'bg-amber-400/25 text-amber-200' : 'bg-sky-400/25 text-sky-200';
+    for (const sv of servers) {
+        const here = sv.room === G.room;
+        const names = Object.values(sv.modes).flat().map((p) => esc(p.name)).slice(0, 5).join(', ');
         const row = document.createElement('div');
-        row.className = `flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition ${current ? 'bg-emerald-950/60 border-emerald-500/60' : 'bg-slate-800/80 border-slate-700 hover:border-slate-500'}`;
+        row.className = `px-2.5 py-2 rounded-xl border transition ${here ? 'bg-emerald-950/60 border-emerald-500/60' : 'bg-slate-800/80 border-slate-700'}`;
         row.innerHTML = `
-            <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5">
-                    <span class="font-mono font-bold text-emerald-300 text-xs">${esc(lobby.room)}</span>
-                    <span class="px-1.5 rounded-full ${badge} text-[10px] font-bold">${MODES[lobby.mode].label}</span>
-                    <span class="px-1.5 rounded-full bg-slate-700 text-[10px] text-slate-200 font-semibold">${count} ${count === 1 ? 'player' : 'players'}</span>
-                </div>
-                <div class="text-[10px] text-slate-400 truncate mt-0.5">${names || 'Empty, ready to join'}</div>
-            </div>`;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = current ? 'Joined' : 'Join';
-        btn.className = current
-            ? 'px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold text-[10px] border border-emerald-500/40 cursor-default'
-            : 'px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[10px] transition cursor-pointer';
-        if (!current) btn.addEventListener('click', () => onJoin(lobby.mode, lobby.room));
-        row.appendChild(btn);
+            <div class="flex items-center gap-1.5">
+                <span class="font-mono font-bold text-emerald-300 text-xs">${esc(sv.room)}</span>
+                <span class="px-1.5 rounded-full bg-slate-700 text-[10px] text-slate-200 font-semibold">${sv.total} ${sv.total === 1 ? 'player' : 'players'}</span>
+            </div>
+            <div class="text-[10px] text-slate-400 truncate mt-0.5">${names || 'Empty, ready to join'}</div>
+            <div class="flex flex-wrap gap-1 mt-1.5" data-tags></div>`;
+        const tags = row.querySelector('[data-tags]');
+        for (const [mode, m] of Object.entries(MODES)) {
+            const list = sv.modes[mode];
+            const current = here && mode === G.mode;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = `px-2 py-0.5 rounded-full text-[10px] font-bold transition ${current ? 'cursor-default ring-2 ring-white/70' : 'cursor-pointer hover:brightness-125'}`;
+            b.style.cssText = tagStyle(mode, list.length > 0 || current);
+            b.textContent = `${m.label}${list.length ? ' ' + list.length : ''}`;
+            b.title = current ? 'You are here' : list.length ? `Join ${m.label} on ${sv.room}: ${list.map((p) => p.name).join(', ')}` : `Join ${m.label} on ${sv.room} (nobody yet)`;
+            if (!current) b.addEventListener('click', () => onJoin(mode, sv.room));
+            tags.appendChild(b);
+        }
         el.lobbyList.appendChild(row);
     }
 }
-
 // ===========================================================================
 // DEVELOPER TOOLS (only for a developer account, see setDevAccount in engine.js, with ?dev=1 in the link)
 // ===========================================================================
@@ -333,11 +338,26 @@ function renderRivals() {
         box.appendChild(chip);
     });
 }
+let levelsDrawn = 0;
 function renderLevels() {
     if (el.levels.classList.contains('hidden')) return;
+    levelsDrawn = performance.now();
+    const scroll = el.levelList.scrollTop;
     const c = campaign();
     el.levelList.innerHTML = '';
-    const addRow = (title, note, noteGood, current, label, onPlay, onReset) => {
+    // who is on which level, on this server's Platformer (from the lobby pulses)
+    const here = new Map();
+    let elsewhere = 0, inPf = 0;
+    for (const p of getPeople()) {
+        if (p.mode !== 'platformer' || p.room !== G.room) continue;
+        inPf++;
+        const i = p.map ? mapIndexOf(p.map) : -1;
+        if (i < 0) { elsewhere++; continue; }
+        if (!here.has(i)) here.set(i, []);
+        here.get(i).push(p.name + (p.id === G.playerId ? ' (you)' : ''));
+    }
+    $('levels-who').textContent = inPf ? `${inPf} in the Platformer on ${G.room}${elsewhere ? `, ${elsewhere} on a map of their own` : ''}` : '';
+    const addRow = (title, note, noteGood, current, label, onPlay, onReset, who = null) => {
         const row = document.createElement('div');
         row.className = `flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition ${current ? 'bg-emerald-950/60 border-emerald-500/60' : 'bg-slate-800/80 border-slate-700 hover:border-slate-500'}`;
         const info = document.createElement('div');
@@ -350,6 +370,14 @@ function renderLevels() {
         t2.textContent = note;
         info.append(t1, t2);
         row.appendChild(info);
+        if (who && who.length) { // the tracker: how many are on this level right now
+            const pill = document.createElement('span');
+            pill.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold';
+            pill.style.cssText = tagStyle('platformer');
+            pill.textContent = `${who.length} here`;
+            pill.title = who.join(', ');
+            row.appendChild(pill);
+        }
         if (onReset) {
             const reset = document.createElement('button');
             reset.type = 'button';
@@ -389,17 +417,19 @@ function renderLevels() {
             const i = w.start + k;
             addRow(
                 `${k + 1}. ${row.name}`, (row.best !== null ? `Best ${fmtTime(row.best)}` : 'No time yet') + medalNote(MAPS.list[i].level, row.best) + rivalNote(MAPS.list[i].level), row.best !== null, MAPS.index === i, 'Play',
-                () => selectMap(i),
+                () => { if (pickOk('pick a level')) selectMap(i); },
                 row.best !== null ? () => { if (sure(`Forget your best time for ${row.name}?`)) { resetRecord(MAPS.list[i].level); renderLevels(); } } : null,
+                here.get(i) || null,
             );
         });
     }
     if (MAPS.index === -1 || hasSavedMap()) {
         const mineBest = MAPS.index === -1 ? bestTimeOf(LEVEL.data) : null;
-        addRow(`Your map: ${MAPS.index === -1 ? LEVEL.data.name : 'saved'}`, mineBest !== null ? `Best ${fmtTime(mineBest)}` : 'Made in the level editor or loaded from a file', mineBest !== null, MAPS.index === -1, 'Play', () => useSavedMap(), null);
+        addRow(`Your map: ${MAPS.index === -1 ? LEVEL.data.name : 'saved'}`, mineBest !== null ? `Best ${fmtTime(mineBest)}` : 'Made in the level editor or loaded from a file', mineBest !== null, MAPS.index === -1, 'Play', () => { if (pickOk('pick a level')) useSavedMap(); }, null);
     }
     renderRivals();
     el.levelTotal.textContent = c.sum !== null ? `Campaign total: ${fmtTime(c.sum)}` : `Campaign: ${c.done} of ${c.total} levels finished`;
+    el.levelList.scrollTop = scroll;
 }
 
 let resetArmedAt = 0;
@@ -644,7 +674,7 @@ function refreshHint() {
     HINT.flip = keyName(binds.flip[0]); // the in-game tip
 }
 const BLOCKED_DEFAULTS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash'];
-const UI_SELECTOR = '#credits-modal, #game-hud, #chat-panel, #lobby-popover, #customizer-popover, #keys-popover, #levels-popover, #hud-tab, #editor-panel, #editor-layer';
+const UI_SELECTOR = '#credits-modal, #game-hud, #chat-panel, #lobby-popover, #party-popover, #customizer-popover, #keys-popover, #levels-popover, #hud-tab, #editor-panel, #editor-layer';
 
 /** The direction currently held, for the 8-way dash. */
 const heldDirection = () => ({
@@ -683,8 +713,8 @@ window.addEventListener('keydown', (e) => {
     if (acts.length && document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.(); // a focused button would also react to Enter or Space
 
     if (fresh && isPlatformer()) { // change level, reset this level's best time (press G twice)
-        if (code === 'BracketRight') showToast(`Level: ${nextMap(1)}`);
-        if (code === 'BracketLeft') showToast(`Level: ${nextMap(-1)}`);
+        if (code === 'BracketRight' && pickOk('pick a level')) showToast(`Level: ${nextMap(1)}`);
+        if (code === 'BracketLeft' && pickOk('pick a level')) showToast(`Level: ${nextMap(-1)}`);
         if (code === 'KeyG') confirmResetRecord();
     }
     if (fresh && acts.includes('restart')) { respawn(); keys[code] = true; return; } // works during the countdown too
@@ -715,11 +745,137 @@ const playerInput = () => ({ left: held('left'), right: held('right'), up: held(
 let lastFrame = 0;
 let syncTimer = 0;
 let pulseTimer = 0;
+let partyTimer = 0;
 let lastSize = '';
 
-const presence = () => publishPresence(playerName(), palette().body);
-const joinFromLobby = (mode, room) => { switchRoom(mode, room); closePopovers(); };
-const refreshLobbyUi = () => renderLobbies(getLobbies(), joinFromLobby);
+// ===========================================================================
+// PARTY: stay with one player
+// ===========================================================================
+// Follow a player (Party menu) and you go where they go: when they change level (or server, or game type) you are taken
+// there too, so they can show you things while you talk and you always know where they are. While you follow, the
+// level is theirs to pick: you do not move on by yourself. "Wait for both of us" makes the one you follow stay on a
+// level until you have finished it too; without it they move on when they like and you are dragged along. Everything
+// travels in the lobby pulses (see online.js): each player says where they are and when they last moved.
+const PARTY_WAIT_KEY = 'scb-party-wait';
+const party = {
+    follow: '', name: '',      // who you follow
+    wait: (() => { try { return localStorage.getItem(PARTY_WAIT_KEY) === '1'; } catch (e) { return false; } })(),
+    movedAt: 0,                // when you last moved (a level, a server or a game type): followers go when it changes
+    seen: 0,                   // the last move of theirs you acted on
+    lost: 0,                   // seconds since you last saw them
+    noticed: '',               // a level of their own we already told you about
+};
+const partyExtra = () => ({ map: isPlatformer() ? mapKey() : '', follow: party.follow, wait: party.wait, done: isPlatformer() ? PF.race.doneKey || '' : '', moved: party.movedAt });
+const presence = () => publishPresence(playerName(), palette().body, partyExtra());
+/** Following someone: a manual change of level or server is not allowed (says so). */
+function pickOk(what) {
+    if (!party.follow) return true;
+    showToast(`You are with ${party.name}. Stop following (Party) to ${what} yourself.`);
+    return false;
+}
+let lastMapKey = '';
+/** The level changed (by you, by finishing, or because you were taken along): followers should follow. */
+function noteMapMove() {
+    const k = isPlatformer() ? mapKey() : '';
+    if (k === lastMapKey) return;
+    lastMapKey = k;
+    if (!G.active) return;
+    party.movedAt = Date.now();
+    presence();
+}
+/** Go where they are: their server and game type, then their level. */
+function dragTo(lead) {
+    if (!lead) return;
+    if (lead.mode !== G.mode || lead.room !== G.room) switchRoom(lead.mode, lead.room);
+    if (isPlatformer() && lead.map && mapKey() !== lead.map) {
+        const i = mapIndexOf(lead.map);
+        if (i >= 0) selectMap(i);
+        else if (party.noticed !== lead.map) { party.noticed = lead.map; showToast(`${lead.name} is on a map of their own`); }
+    }
+}
+function startFollow(id) {
+    const p = getPerson(id);
+    if (!p || id === G.playerId) return;
+    party.follow = id;
+    party.name = p.name;
+    party.seen = p.moved;
+    party.lost = 0;
+    party.noticed = '';
+    showToast(`Following ${p.name}`);
+    dragTo(p);
+    applyModeUi();
+    presence();
+    renderParty();
+}
+function stopFollow(message = true) {
+    if (!party.follow) return;
+    if (message) showToast(`Stopped following ${party.name}`);
+    party.follow = '';
+    party.name = '';
+    setPartyHold('');
+    applyModeUi();
+    presence();
+    renderParty();
+}
+/** Twice a second while playing: go where the one you follow went, and decide whether finishing moves you on. */
+function partyTick() {
+    const lead = party.follow ? getPerson(party.follow) : null;
+    if (party.follow) {
+        if (!lead) { if ((party.lost += 0.5) > 12) { showToast(`${party.name} left. You stopped following.`); stopFollow(false); return; } }
+        else {
+            party.lost = 0;
+            party.name = lead.name;
+            if (lead.moved > party.seen) { party.seen = lead.moved; dragTo(lead); }
+        }
+    }
+    let hold = '', note = '';
+    const key = isPlatformer() ? mapKey() : '';
+    if (party.follow) {
+        hold = 'follow'; // you stay with them: no moving on by yourself
+        if (party.wait && lead && key && lead.map === key && lead.done !== key) note = `Waiting for ${lead.name} to finish`;
+    } else if (key) { // someone follows you and asked to wait: stay on this level until they have finished it too
+        const waiting = getPeople().filter((p) => p.follow === G.playerId && p.wait && p.mode === 'platformer' && p.room === G.room && p.map === key && p.done !== key);
+        if (waiting.length) { hold = 'wait'; note = `Waiting for ${waiting.map((p) => p.name).join(', ')} to finish`; }
+    }
+    setPartyHold(hold, note);
+}
+const joinFromLobby = (mode, room) => { if (!pickOk('change server or game type')) return; switchRoom(mode, room); closePopovers(); };
+const refreshLobbyUi = () => {
+    renderLobbies(getServers(), joinFromLobby);
+    renderParty();
+    if (!el.levels.classList.contains('hidden') && performance.now() - levelsDrawn > 1500) renderLevels(); // the who-is-where counts
+};
+/** The Party menu: the players online (to follow), and the option to wait for each other. */
+function renderParty() {
+    if (el.party.classList.contains('hidden')) return;
+    const box = $('party-list');
+    box.innerHTML = '';
+    $('party-wait').checked = party.wait;
+    const people = getPeople();
+    const followers = people.filter((p) => p.follow === G.playerId).map((p) => esc(p.name));
+    $('party-status').innerHTML = (party.follow ? `You are with <b>${esc(party.name)}</b>. They lead: you go where they go.` : 'You are not following anyone.')
+        + (followers.length ? ` <b>${followers.join(', ')}</b> ${followers.length === 1 ? 'is' : 'are'} with you.` : '');
+    $('party-stop').classList.toggle('hidden', !party.follow);
+    const others = people.filter((p) => p.id !== G.playerId).sort((a, b) => (b.room === G.room) - (a.room === G.room) || a.name.localeCompare(b.name));
+    if (!others.length) { box.innerHTML = '<div class="text-[10px] text-slate-500 px-1">Nobody else is online right now.</div>'; return; }
+    for (const p of others) {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700';
+        const where = [p.room !== G.room ? p.room : '', p.mode === 'platformer' ? levelLabelOf(p.map) : ''].filter(Boolean).join(' · ');
+        row.innerHTML = `<div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5"><span class="font-bold text-slate-100 truncate">${esc(p.name)}</span><span class="px-1.5 rounded-full text-[10px] font-bold" style="${tagStyle(p.mode)}">${MODES[p.mode].label}</span></div>
+                <div class="text-[10px] text-slate-400 truncate">${esc(where) || 'no level'}${p.follow === G.playerId ? ' · with you' : ''}</div>
+            </div>`;
+        const b = document.createElement('button');
+        b.type = 'button';
+        const mine = party.follow === p.id;
+        b.textContent = mine ? 'With them' : 'Follow';
+        b.className = mine ? 'px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold text-[10px] border border-emerald-500/40 cursor-default' : 'px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[10px] transition cursor-pointer';
+        if (!mine) b.addEventListener('click', () => startFollow(p.id));
+        row.appendChild(b);
+        box.appendChild(row);
+    }
+}
 
 /** Match the game world to the window. Zooming the browser or resizing changes the window size, so
  *  the local runner keeps its place on screen (same fraction across, same height above the floor). */
@@ -894,7 +1050,9 @@ function switchRoom(mode, room) {
         syncView(); // the Platformer has its own fixed-size world
         scanWorld();
         if (G.active) respawn(); // a different map: start at its spawn
-        showToast(`Joined ${MODES[nextMode].label} room: ${nextRoom}`);
+        showToast(`Joined ${MODES[nextMode].label} on ${nextRoom}`);
+        party.movedAt = Date.now(); // followers go where you go
+        lastMapKey = isPlatformer() ? mapKey() : '';
         if (G.active) { joinRoom(); presence(); }
     }
     applyModeUi();
@@ -986,6 +1144,7 @@ function frame(now) {
     lastFrame = now;
     G.fps = G.fps * 0.9 + (1 / Math.max(raw, 0.001)) * 0.1;
     const dt = raw * (DEV ? G.dev.timeScale : 1); // dev slow-motion only affects the simulation
+    if ((partyTimer += raw) >= 0.5) { partyTimer = 0; partyTick(); } // before anything is drawn: it may take you to another level
     beginFrame();
     applyDevFlags();
 
@@ -1027,6 +1186,8 @@ const ED = {
     x: $('ed-x'), y: $('ed-y'), w: $('ed-w'), h: $('ed-h'),
     textRow: $('ed-text-row'), text: $('ed-text'), size: $('ed-size'), nowjRow: $('ed-nowj-row'), nowj: $('ed-nowj'), nogr: $('ed-nogr'), phaseExit: $('ed-phase-exit'),
     boostRow: $('ed-boost-row'), boostDir: $('ed-boost-dir'), boostPower: $('ed-boost-power'),
+    portalRow: $('ed-portal-row'), portalLink: $('ed-portal-link'), grav: $('ed-grav'), gravBack: $('ed-grav-back'),
+    coinRow: $('ed-coin-row'), coinR: $('ed-coin-r'),
     flagRow: $('ed-flag-row'), flagType: $('ed-flag-type'), flagKeyWrap: $('ed-flag-key-wrap'), flagKey: $('ed-flag-key'),
     keyRow: $('ed-key-row'), key: $('ed-key'),
 };
@@ -1086,6 +1247,8 @@ function refreshEditorUi() {
     ED.nowjRow.classList.toggle('hidden', !cardItems.length);
     ED.nowj.checked = cardItems.length > 0 && cardItems.every((s) => s.item.noWallJump);
     ED.nogr.checked = cardItems.length > 0 && cardItems.every((s) => s.item.noGrapple);
+    ED.grav.checked = cardItems.length > 0 && cardItems.every((s) => s.item.grav);
+    ED.gravBack.checked = cardItems.length > 0 && cardItems.every((s) => s.item.gravBack);
     const exits = [...new Set(cardItems.map((s) => s.item.phaseExit || ''))];
     ED.phaseExit.value = exits.length === 1 ? exits[0] : '';
     // Boosts: shown for selected boosts, and with the Boost tool (the values the next one gets)
@@ -1094,6 +1257,14 @@ function refreshEditorUi() {
     const b = boostItems.at(-1)?.item;
     ED.boostDir.value = String(b ? b.dir : EDIT.boostDir);
     if (document.activeElement !== ED.boostPower) ED.boostPower.value = String(b ? b.power : EDIT.boostPower);
+    // Coins: their size. Shown for selected coins and with the Coin tool (the size the next one gets).
+    const coinItems = items.filter((s) => s.kind === 'pickups');
+    ED.coinRow.classList.toggle('hidden', !coinItems.length && EDIT.tool !== 'pickup');
+    if (document.activeElement !== ED.coinR) ED.coinR.value = String(coinItems.length ? coinItems.at(-1).item.r || COIN_R : EDIT.coinR);
+    // Portals: which pair they belong to. Shown for selected portals and with the Portal tool (the number the next one gets).
+    const portalItems = items.filter((s) => s.kind === 'portals');
+    ED.portalRow.classList.toggle('hidden', !portalItems.length && EDIT.tool !== 'portal');
+    if (document.activeElement !== ED.portalLink) ED.portalLink.value = String(portalItems.at(-1)?.item.link ?? EDIT.portalLink);
     // Flags: their type (and key, for trigger flags). Shown for selected flags and with the Flag tool.
     const flagItems = items.filter((s) => s.kind === 'flags');
     ED.flagRow.classList.toggle('hidden', !flagItems.length && EDIT.tool !== 'flag');
@@ -1103,7 +1274,7 @@ function refreshEditorUi() {
     ED.flagKeyWrap.classList.toggle('hidden', type !== 'trigger');
     if (document.activeElement !== ED.flagKey) ED.flagKey.value = String(f?.key ?? EDIT.flagKey);
     // Objects: the trigger key that makes them appear (empty = always there)
-    const rectItems = items.filter((s) => ['cards', 'ledges', 'springs', 'boosts', 'blockers', 'drains'].includes(s.kind));
+    const rectItems = items.filter((s) => ['cards', 'ledges', 'springs', 'boosts', 'drains', 'portals'].includes(s.kind));
     ED.keyRow.classList.toggle('hidden', !rectItems.length);
     const keys = [...new Set(rectItems.map((s) => s.item.key || 0))];
     if (document.activeElement !== ED.key) ED.key.value = keys.length === 1 && keys[0] ? String(keys[0]) : '';
@@ -1306,24 +1477,9 @@ on('chat-form', 'submit', (e) => {
 });
 on('chat-input', 'keydown', (e) => { if (e.key === 'Escape') toggleChat(false); });
 
-// The lobby: every server, and adding one (a name and a type)
-let newMode = G.mode;
-function renderModeChips() {
-    const box = $('new-room-modes');
-    box.innerHTML = '';
-    for (const [id, m] of Object.entries(MODES)) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = m.label;
-        b.className = `px-2 py-0.5 rounded-full border text-[10px] font-bold cursor-pointer ${id === newMode ? 'bg-amber-500/30 border-amber-400 text-amber-100' : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-300'}`;
-        b.addEventListener('click', () => { newMode = id; renderModeChips(); });
-        box.appendChild(b);
-    }
-}
+// The lobby: every server, and adding one (a name)
 on('toggle-lobby-btn', 'click', () => {
     if (!togglePopover('lobby')) return;
-    newMode = G.mode;
-    renderModeChips();
     presence();
     refreshLobbyUi();
 });
@@ -1350,6 +1506,16 @@ on('keys-reset-btn', 'click', () => {
     showToast('Keys reset to the defaults');
 });
 on('close-lobby-btn', 'click', closePopovers);
+// Party
+on('toggle-party-btn', 'click', () => { if (!togglePopover('party')) return; presence(); renderParty(); });
+on('close-party-btn', 'click', closePopovers);
+on('party-stop', 'click', () => stopFollow());
+on('party-wait', 'change', (e) => {
+    party.wait = e.target.checked;
+    try { localStorage.setItem(PARTY_WAIT_KEY, party.wait ? '1' : ''); } catch (err) { /* storage blocked */ }
+    presence();
+    showToast(party.wait ? 'The one you follow now waits for you to finish a level' : 'They move on when they like, and you are taken along');
+});
 on('editor-btn', 'click', openEditor);
 $('grind-check').checked = PF.grind;
 on('grind-check', 'change', (e) => { setGrind(e.target.checked); e.target.blur(); showPractice(); showToast(e.target.checked ? 'Grind on: finishing restarts this level' : 'Grind off: finishing moves on to the next level'); });
@@ -1402,7 +1568,8 @@ on('close-levels-btn', 'click', closePopovers);
 const createRoom = () => {
     const name = $('new-room-input').value.trim();
     if (!name) { showToast('Type a name for the new server'); return; }
-    switchRoom(newMode, name);
+    if (!pickOk('change server')) return;
+    switchRoom(G.mode, name);
     $('new-room-input').value = '';
     closePopovers();
 };
@@ -1453,6 +1620,18 @@ on('ed-flag-key', 'change', () => { EDIT.flagKey = Math.max(1, Math.min(99, Math
 on('ed-key', 'change', () => { updateSelected({ key: ED.key.value || 0 }); refreshEditorUi(); });
 on('ed-phase-exit', 'change', () => { updateSelected({ phaseExit: ED.phaseExit.value }); refreshEditorUi(); });
 on('ed-nogr', 'change', () => { updateSelected({ noGrapple: ED.nogr.checked }); refreshEditorUi(); });
+on('ed-grav', 'change', () => { updateSelected({ grav: ED.grav.checked }); refreshEditorUi(); });
+on('ed-grav-back', 'change', () => { updateSelected({ gravBack: ED.gravBack.checked }); refreshEditorUi(); });
+on('ed-coin-r', 'change', () => {
+    const n = Math.max(4, Math.min(60, Math.round(Number(ED.coinR.value)) || COIN_R));
+    updateSelected({ r: n }) || (EDIT.coinR = n); // nothing selected: it is what the next coin gets
+    refreshEditorUi();
+});
+on('ed-portal-link', 'change', () => {
+    const n = Math.max(1, Math.min(99, Math.round(Number(ED.portalLink.value)) || 1));
+    updateSelected({ link: n }) || (EDIT.portalLink = n); // nothing selected: it is what the next portal gets
+    refreshEditorUi();
+});
 on('editor-dim', 'change', () => { EDIT.dim = ED.dim.value; updateSelected({ dim: ED.dim.value }); refreshEditorUi(); });
 for (const k of ['x', 'y', 'w', 'h']) on(`ed-${k}`, 'change', () => { updateSelected({ [k]: ED[k].value }); refreshEditorUi(); });
 on('editor-name', 'change', () => { setLevelName(ED.name.value); refreshEditorUi(); });
@@ -1523,7 +1702,8 @@ bridge.pushState = pushState;
 bridge.toast = showToast;
 bridge.updateHud = updateHud;
 bridge.respawn = respawn;
-bridge.mapChanged = renderLevels;
+bridge.mapChanged = () => { noteMapMove(); renderLevels(); };
+bridge.levelFinished = () => { if (G.active) presence(); }; // the Party waits on this
 bridge.saveGhost = saveGhostFile;
 hooks.message = handleMessage;
 hooks.status = setNetStatus;
