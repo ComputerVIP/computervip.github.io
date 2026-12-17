@@ -2430,9 +2430,17 @@ function levelSignature(L = LEVEL.data) {
 }
 
 /** A short code for a map's layout, used to find its best time. */
+/** level object -> its key (cleared by levelChanged; not used while editing, where maps change in place). It is made on first use:
+ *  mapKey already runs while this file is still loading, before the editor exists. */
+var keyCache = null; // (var, not let: mapKey runs before this line does)
+function editingNow() { try { return EDIT.on; } catch (e) { return false; } }
 export function mapKey(L = LEVEL.data) {
+    const use = !editingNow();
+    if (use && keyCache?.has(L)) return keyCache.get(L);
     const s = levelSignature(L);
-    return hashString(s).toString(36) + '.' + s.length;
+    const key = hashString(s).toString(36) + '.' + s.length;
+    if (use) (keyCache || (keyCache = new WeakMap())).set(L, key);
+    return key;
 }
 
 /** One saved record, checked: anything from storage or from an account goes through this. null if it is not usable. */
@@ -2963,6 +2971,8 @@ export function fmtTime(s) {
 
 /** The map changed: rebuild the collision world and load that map's best time and ghost. */
 function levelChanged(edited = true) {
+    keyCache?.delete(LEVEL.data); // the layout may have changed
+    if (levelArt) levelArt.sig = ''; // and its picture
     scanWorld();
     if (edited) { // you changed a map: it is now your own copy, and it is remembered by the browser
         MAPS.index = -1;
@@ -3114,6 +3124,8 @@ export function setEditing(on) {
     EDIT.drag = null;
     EDIT.box = null;
     if (!on) setSel([]);
+    keyCache?.delete(LEVEL.data); // whatever was edited: work the key and the picture out again
+    if (levelArt) levelArt.sig = '';
     scanWorld(); // everything is solid while editing, the dimension filter returns afterwards
 }
 
@@ -3815,22 +3827,36 @@ function keyBadge(x, y, key) {
     ctx.fillText(String(key), x, y + 3);
     ctx.restore();
 }
-/** Draw the level (under the runners). */
+var levelArt = levelArt || { canvas: null, sig: '' }; // (var: levelChanged can run before this line does)
+/** Draw the level (under the runners). The still parts come from a cached picture (see drawStill); the moving ones are drawn live. */
 export function drawLevel() {
     const L = LEVEL.data;
     const useDim = PF.dimensions && !EDIT.on;
     const cur = PF.dim ? 'b' : 'a';
-    // Ghosted: in the other dimension, or waiting for its trigger flag
     const faded = (o) => (useDim && o.dim !== 'both' && o.dim !== cur) || (!EDIT.on && !!o.key && !PF.triggered.has(o.key));
+    const dpr = window.devicePixelRatio || 1;
+    const res = Math.min(3, dpr * view.s * Math.max(1, CAM.zoom)); // pixels per level unit: sharp at the camera's zoom too (capped: memory)
+    const sig = EDIT.on ? '' : `${res}|${PF.dim}|${PF.dimensions}|${[...PF.triggered].join(',')}`;
+    if (EDIT.on) drawStill(L, faded); // the editor changes things all the time: drawn live
+    else {
+        if (levelArt.sig !== sig || !levelArt.canvas) {
+            const c = levelArt.canvas || (levelArt.canvas = document.createElement('canvas'));
+            c.width = Math.ceil(LEVEL_W * res);
+            c.height = Math.ceil(LEVEL_H * res);
+            const main = ctx;
+            ctx = c.getContext('2d');
+            try { ctx.setTransform(res, 0, 0, res, 0, 0); drawStill(L, faded); } finally { ctx = main; }
+            levelArt.sig = sig;
+        }
+        ctx.drawImage(levelArt.canvas, 0, 0, LEVEL_W, LEVEL_H);
+    }
+    drawMoving(L, faded);
+}
+/** The parts of the level that do not move. */
+function drawStill(L, faded) {
     ctx.save();
     ctx.fillStyle = '#f1f5f9';
     ctx.fillRect(0, 0, LEVEL_W, LEVEL_H);
-    if (!EDIT.on) {
-        ctx.font = '700 12px Lato, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#94a3b8';
-        onScreen(() => ctx.fillText(mapLabel(), 14, 24));
-    }
     if (EDIT.on) { // grid
         ctx.strokeStyle = 'rgba(100, 116, 139, 0.16)';
         ctx.lineWidth = 1;
@@ -3850,7 +3876,7 @@ export function drawLevel() {
     for (const c of L.cards) {
         ctx.globalAlpha = faded(c) ? 0.25 : 1;
         ctx.setLineDash(faded(c) ? [5, 4] : []);
-        if (c.grav || c.gravBack) { drawGravCard(c); continue; }
+        if (c.grav || c.gravBack) continue; // gravity blocks move: drawn live (drawMoving)
         rrect(c.x, c.y, c.w, c.h, 4);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
@@ -3908,6 +3934,19 @@ export function drawLevel() {
         for (let x = s.x + 6, up = true; x < s.x + s.w - 4; x += 8, up = !up) ctx.lineTo(x, s.y + (up ? 3 : s.h - 3));
         ctx.stroke();
     }
+    ctx.restore();
+}
+/** The parts of the level that move (boosts, drains, portals, gravity blocks, coins, flags), drawn every frame. */
+function drawMoving(L, faded) {
+    ctx.save();
+    if (!EDIT.on) {
+        ctx.font = '700 12px Lato, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#94a3b8';
+        onScreen(() => ctx.fillText(mapLabel(), 14, 24));
+    }
+    for (const c of L.cards) if (c.grav || c.gravBack) { ctx.globalAlpha = faded(c) ? 0.25 : 1; ctx.setLineDash(faded(c) ? [5, 4] : []); drawGravCard(c); }
+    ctx.setLineDash([]);
     for (const b of L.boosts) drawBoost(b, faded(b));
     for (const d of L.drains) drawDrain(d, faded(d));
     for (const p of L.portals) drawPortal(p, faded(p));
